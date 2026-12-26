@@ -1,0 +1,959 @@
+extends Control
+## Tela de combate. Mostra o estado do motor, anima o que aconteceu e transforma cliques em comandos.
+
+enum Modo { LIVRE, MOVER, ALVO, CONFIRMAR }
+
+var combate: Combate
+var ativo: Personagem
+var modo := Modo.LIVRE
+var ver_corpo := false
+## Comando em preparação. Só vai para o motor depois de confirmado.
+var rascunho := {}
+## Posições da mão marcadas para descarte no fim do turno.
+var marcadas: Array[int] = []
+
+## Adversário automático, ou null quando você controla os dois lados.
+var ia: IA
+## Pausa antes de cada jogada da IA, para dar tempo de acompanhar.
+var pausa_ia := 0.45
+
+var _tabuleiro: Tabuleiro
+var _turno: Label
+var _vez: Label
+var _dica: Label
+var _paineis: Array[VBoxContainer] = []
+var _registro: RichTextLabel
+var _acoes: VBoxContainer
+var _mao: Mao
+## Cartas em voo e avisos, acima de tudo menos das perguntas.
+var _camada: Control
+## Eventos do motor ainda não animados.
+var _eventos: Array[Dictionary] = []
+var _animando := false
+## De onde sai a carta que você acabou de jogar.
+var _origem := Vector2.INF
+var _preparacao: Preparacao
+var _montagem: Montagem
+var _tela: Control
+var _sobreposto: Control
+## A pergunta de saída continua aberta enquanto a IA joga.
+var _saindo := false
+
+
+func _ready() -> void:
+	theme = Estilo.tema()
+	add_child(Som.new())
+	_abrir_preparacao()
+
+
+func _abrir_preparacao() -> void:
+	if _tela != null:
+		_tela.queue_free()
+		_tela = null
+	_fechar_pergunta()
+	combate = null
+	_animando = false
+	_eventos.clear()
+	_preparacao = Preparacao.new()
+	_preparacao.pronto.connect(iniciar_partida)
+	_preparacao.editar.connect(_abrir_montagem)
+	_preparacao.ajustar_som.connect(_abrir_som)
+	add_child(_preparacao)
+
+
+func _abrir_montagem(time: int, config: Dictionary, nome_salvo: String) -> void:
+	_preparacao.queue_free()
+	_preparacao = null
+	_montagem = Montagem.criar(config, nome_salvo)
+	_montagem.cancelado.connect(_fechar_montagem)
+	_montagem.salvo.connect(func(nome: String) -> void:
+		# O outro time pode estar usando o mesmo personagem, que talvez tenha mudado de nome.
+		for lado in 2:
+			if lado == time or nome_salvo != "" and Preparacao.escolhas[lado].modelo == Preparacao.SALVO + nome_salvo:
+				Preparacao.escolhas[lado] = {"modelo": Preparacao.SALVO + nome}
+		_fechar_montagem())
+	add_child(_montagem)
+
+
+func _fechar_montagem() -> void:
+	_montagem.queue_free()
+	_montagem = null
+	_abrir_preparacao()
+
+
+func iniciar_partida(configs: Array, semente := -1) -> void:
+	if _preparacao != null:
+		_preparacao.queue_free()
+		_preparacao = null
+	ativo = null
+	_montar_tela()
+	combate = Combate.new()
+	combate.registrado.connect(func(texto: String) -> void: _eventos.append({"t": "texto", "texto": texto}))
+	combate.ocorreu.connect(func(e: Dictionary) -> void: _eventos.append(e))
+	combate.mudou.connect(_ao_mudar)
+	combate.iniciar(configs, "arena", semente)
+	ia = IA.criar(1) if configs[1].get("ia", false) else null
+	_tabuleiro.preparar(combate.mapa, combate.personagens, configs.map(func(c: Dictionary) -> String: return c.get("classe", "soldado")))
+	_eventos.append({"t": "turno", "turno": 1, "time": combate.prioridade})
+	_ao_mudar()
+
+
+func _montar_tela() -> void:
+	_paineis.clear()
+	_tela = Control.new()
+	_tela.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_tela.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_tela)
+	_tabuleiro = Tabuleiro.new()
+	_tabuleiro.casa_clicada.connect(_ao_clicar_casa)
+	_tabuleiro.casa_apontada.connect(_ao_apontar_casa)
+	_tela.add_child(_tabuleiro)
+
+	var topo := PanelContainer.new()
+	topo.add_theme_stylebox_override("panel", Estilo.madeira(7))
+	topo.custom_minimum_size.x = 340
+	_tela.add_child(topo)
+	topo.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 6)
+	topo.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	var linha := HBoxContainer.new()
+	linha.alignment = BoxContainer.ALIGNMENT_CENTER
+	linha.add_theme_constant_override("separation", 14)
+	topo.add_child(linha)
+	_turno = Estilo.titulo("", 18, Estilo.DESTAQUE)
+	_vez = Estilo.titulo("", 18)
+	linha.add_child(_turno)
+	linha.add_child(_vez)
+
+	for lado in 2:
+		var painel := PanelContainer.new()
+		painel.custom_minimum_size.x = 244
+		_tela.add_child(painel)
+		painel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT if lado == 0 else Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 10)
+		painel.grow_horizontal = Control.GROW_DIRECTION_END if lado == 0 else Control.GROW_DIRECTION_BEGIN
+		if lado == 1:
+			painel.offset_top += 40
+			painel.offset_bottom += 40
+		var coluna := VBoxContainer.new()
+		coluna.add_theme_constant_override("separation", 7)
+		painel.add_child(coluna)
+		_paineis.append(coluna)
+	var menu := HBoxContainer.new()
+	menu.add_theme_constant_override("separation", 6)
+	for b: Button in [Estilo.botao("Som", _abrir_som), Estilo.botao("Sair da partida", _pedir_saida)]:
+		b.add_theme_font_size_override("font_size", 13)
+		for estado: String in ["normal", "hover", "pressed"]:
+			b.add_theme_stylebox_override(estado, Estilo.madeira(6, Color(1.35, 1.25, 1.1) if estado == "hover" else Color(0.92, 0.92, 0.92)))
+		menu.add_child(b)
+	_tela.add_child(menu)
+	menu.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 10)
+	menu.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+
+	_mao = Mao.new()
+	_tela.add_child(_mao)
+	_mao.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_mao.offset_top = -330
+	_mao.clicada.connect(_ao_clicar_carta)
+	_mao.arraste_iniciado.connect(_ao_iniciar_arraste)
+	_mao.arrastada.connect(func(lugar: Vector2) -> void: _tabuleiro.apontar_em(lugar))
+	_mao.solta.connect(_ao_soltar_carta)
+
+	var quadro := PanelContainer.new()
+	quadro.add_theme_stylebox_override("panel", Estilo.pergaminho(16))
+	_tela.add_child(quadro)
+	quadro.anchor_top = 1
+	quadro.anchor_bottom = 1
+	quadro.offset_left = 10
+	quadro.offset_right = 204
+	quadro.offset_top = -186
+	quadro.offset_bottom = -10
+	_registro = RichTextLabel.new()
+	_registro.scroll_following = true
+	_registro.add_theme_font_size_override("normal_font_size", 13)
+	_registro.add_theme_color_override("default_color", Estilo.TINTA)
+	quadro.add_child(_registro)
+
+	_acoes = VBoxContainer.new()
+	_acoes.alignment = BoxContainer.ALIGNMENT_END
+	_acoes.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_acoes.add_theme_constant_override("separation", 7)
+	_tela.add_child(_acoes)
+	_acoes.anchor_left = 1
+	_acoes.anchor_right = 1
+	_acoes.anchor_top = 1
+	_acoes.anchor_bottom = 1
+	_acoes.offset_left = -190
+	_acoes.offset_right = -10
+	_acoes.offset_top = -230
+	_acoes.offset_bottom = -10
+
+	var faixa := CenterContainer.new()
+	faixa.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tela.add_child(faixa)
+	faixa.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	faixa.offset_top = -238
+	faixa.offset_bottom = -206
+	var fundo_dica := PanelContainer.new()
+	fundo_dica.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fundo_dica.add_theme_stylebox_override("panel", Estilo.madeira(7, Color(0.8, 0.8, 0.8)))
+	faixa.add_child(fundo_dica)
+	_dica = Estilo.rotulo("", 15, Estilo.DESTAQUE)
+	_dica.custom_minimum_size.x = 260
+	_dica.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fundo_dica.add_child(_dica)
+	_tela.move_child(faixa, _mao.get_index())
+
+	_camada = Control.new()
+	_camada.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_camada.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tela.add_child(_camada)
+
+
+# --- Adversário automático ---
+
+func vez_da_ia() -> bool:
+	return ia != null and not combate.acabou and combate.quem_decide() == ia.time
+
+
+func _jogar_ia() -> void:
+	var partida := combate
+	await get_tree().create_timer(pausa_ia).timeout
+	# A partida pode ter sido encerrada durante a pausa.
+	if combate == partida and vez_da_ia():
+		var erro := combate.executar(ia.decidir(combate))
+		if erro != "":
+			push_error("Jogada inválida da IA: " + erro)
+			combate.executar({"acao": "passar"})
+
+
+# --- Atualização ---
+
+func _ao_mudar() -> void:
+	if _animando:
+		return
+	_animando = true
+	var partida := combate
+	modo = Modo.LIVRE
+	rascunho = {}
+	_mao.travada = true
+	_limpar(_acoes)
+	_dica.text = "..."
+	_atualizar_destaques()
+	await _animar_eventos()
+	if combate != partida:
+		return
+	_animando = false
+	_mao.travada = false
+	_tabuleiro.sincronizar(combate.turno)
+	_concluir()
+
+
+func _animar_eventos() -> void:
+	var partida := combate
+	while not _eventos.is_empty() and combate == partida:
+		var e: Dictionary = _eventos.pop_front()
+		match e.t:
+			"texto":
+				_registro.append_text(e.texto + "\n")
+			"turno":
+				await _anunciar_turno(e)
+			"vigor":
+				if e.id != "":
+					await _voar_carta(e)
+				_atualizar_painel(e.p.time)
+				await _tabuleiro.tocar(e)
+			"carta":
+				await _voar_carta(e)
+				_atualizar_painel(e.p.time)
+				await _tabuleiro.tocar(e)
+			_:
+				await _tabuleiro.tocar(e)
+				if e.t in ["dano", "cura", "quebra", "condicao"]:
+					_atualizar_painel(e.p.time)
+
+
+func _process(_delta: float) -> void:
+	if _tela != null:
+		_dica.get_parent().visible = _dica.text != ""
+
+
+func _tween() -> Tween:
+	return create_tween().set_speed_scale(Tabuleiro.velocidade)
+
+
+## A carta jogada sai da mão (ou do painel do adversário), aparece grande e vai para o personagem.
+func _voar_carta(e: Dictionary) -> void:
+	var minha := _origem != Vector2.INF
+	Som.tocar("carta")
+	var c := CartaVisual.da_mente(e.id, Cartas.obter(e.id).custo)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.pivot_offset = CartaVisual.TAMANHO / 2
+	_camada.add_child(c)
+	var de := _origem if minha else _paineis[e.p.time].get_global_rect().get_center()
+	_origem = Vector2.INF
+	c.position = de - c.pivot_offset
+	c.scale = Vector2.ONE * (0.8 if minha else 0.2)
+	var destino := _tabuleiro.na_tela(_tabuleiro.peca_de(e.p).meio())
+	var t := _tween()
+	if e.t == "carta":
+		var centro := Vector2(_tela.size.x / 2, 250)
+		t.tween_property(c, "position", centro - c.pivot_offset, 0.22).set_trans(Tween.TRANS_QUINT).set_ease(Tween.EASE_OUT)
+		t.parallel().tween_property(c, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		t.tween_interval(0.28 if minha else 0.95)
+	elif not minha:
+		t.tween_property(c, "scale", Vector2.ONE * 0.5, 0.15)
+		t.tween_interval(0.15)
+	t.tween_property(c, "position", destino - c.pivot_offset, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t.parallel().tween_property(c, "scale", Vector2.ONE * 0.06, 0.2).set_ease(Tween.EASE_IN)
+	t.parallel().tween_property(c, "modulate:a", 0.3, 0.2)
+	await t.finished
+	c.queue_free()
+
+
+func _anunciar_turno(e: Dictionary) -> void:
+	_turno.text = "Turno %d" % e.turno
+	Som.tocar("turno", 0.0)
+	var faixa := PanelContainer.new()
+	faixa.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	faixa.add_theme_stylebox_override("panel", Estilo.caixa(Color(0.1, 0.06, 0.035, 0.88), Estilo.TIMES[e.time], 0, 12, 0))
+	var coluna := VBoxContainer.new()
+	coluna.add_theme_constant_override("separation", 0)
+	faixa.add_child(coluna)
+	for par: Array in [["Turno %d" % e.turno, 40, Estilo.DESTAQUE], [_frase_do_turno(e.time), 18, Estilo.TIMES[e.time].lightened(0.3)]]:
+		var l := Estilo.titulo(par[0], par[1], par[2])
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		coluna.add_child(l)
+	var porque := Estilo.rotulo(combate.motivo_inicial[0].to_upper() + combate.motivo_inicial.substr(1), 14, Estilo.APAGADO)
+	porque.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	coluna.add_child(porque)
+	_camada.add_child(faixa)
+	faixa.set_anchors_and_offsets_preset(Control.PRESET_HCENTER_WIDE)
+	faixa.offset_top = -142
+	faixa.offset_bottom = -30
+	faixa.modulate.a = 0
+	var t := _tween()
+	t.tween_property(faixa, "modulate:a", 1.0, 0.15)
+	t.tween_interval(0.9)
+	t.tween_property(faixa, "modulate:a", 0.0, 0.2)
+	await t.finished
+	faixa.queue_free()
+
+
+func _frase_do_turno(time: int) -> String:
+	if ia == null:
+		return "O time %s começa" % Combate.NOMES_TIME[time]
+	return "O adversário começa" if time == ia.time else "Você começa"
+
+
+func _concluir() -> void:
+	modo = Modo.LIVRE
+	rascunho = {}
+	marcadas.clear()
+	var time := combate.quem_decide()
+	var topo := combate.topo()
+	if vez_da_ia():
+		time = 1 - ia.time
+		if ativo == null or ativo.time != time:
+			ativo = combate.do_time(time)[0]
+	elif combate.em_escolha() or combate.em_descarte() or combate.em_engajar() or combate.em_deslocar():
+		ativo = topo.p
+	elif ativo == null or not ativo.vivo() or ativo.time != time:
+		if ia != null:
+			time = 1 - ia.time
+		var vivos := combate.do_time(time)
+		ativo = combate.personagens[0] if vivos.is_empty() else vivos[0]
+	if combate.em_janela() or combate.em_descarte():
+		ver_corpo = false
+	if combate.em_deslocar() and not vez_da_ia():
+		modo = Modo.MOVER
+	_atualizar()
+	if not _saindo or combate.acabou:
+		_fechar_pergunta()
+	if vez_da_ia():
+		_jogar_ia()
+		return
+	if combate.acabou:
+		var titulo := "Empate!" if combate.vencedor == Combate.EMPATE else "Vitória do time %s!" % Combate.NOMES_TIME[combate.vencedor]
+		if ia != null and combate.vencedor != Combate.EMPATE:
+			titulo = "Derrota..." if combate.vencedor == ia.time else "Vitória!"
+		Som.tocar("derrota" if titulo == "Derrota..." else "vitoria", 0.0)
+		if combate.vencedor != Combate.EMPATE:
+			_tabuleiro.comemorar(combate.do_time(combate.vencedor)[0])
+		_perguntar(titulo, ["Nova partida"], func(_i: int) -> void: _abrir_preparacao(), false)
+	elif combate.em_escolha():
+		var escolher := func(i: int) -> void: _enviar({"acao": "escolher", "i": i})
+		if topo.motivo == "vigor":
+			_perguntar(topo.titulo, topo.opcoes.map(func(tipo: String) -> String: return Estilo.NOMES_VIGOR[tipo]), escolher, false, [],
+				topo.opcoes.map(func(tipo: String) -> Color: return Estilo.VIGOR[tipo]))
+		elif topo.motivo == "compra_paga":
+			_perguntar(topo.titulo, topo.opcoes, escolher, false)
+		else:
+			_perguntar_carta(topo.titulo, topo.opcoes, escolher)
+
+
+func _atualizar() -> void:
+	var time := combate.quem_decide()
+	_turno.text = "Turno %d" % combate.turno
+	_vez.text = "%s: time %s" % ["Reação" if combate.em_janela() and combate.topo().janela in ["ataque_escolhido", "ataque_bem_sucedido", "ataque_resolvido"] else "Resposta" if combate.em_janela() else "Segundo golpe" if combate.em_golpe_extra(ativo) else "Investida" if combate.em_investida(ativo) else "Engajar" if combate.em_engajar() else "Deslocamento" if combate.em_deslocar() else "Escolha" if combate.em_escolha() and combate.topo().motivo != "vigor" else "Fim do turno" if combate.pilha.size() > 0 else "Prioridade", Combate.NOMES_TIME[time]]
+	_vez.add_theme_color_override("font_color", Estilo.TIMES[time].lightened(0.2))
+	_tabuleiro.ativo = ativo
+	_atualizar_destaques()
+	for lado in 2:
+		_atualizar_painel(lado)
+	_atualizar_acoes()
+	_atualizar_mao()
+
+
+func _atualizar_painel(lado: int) -> void:
+	_limpar(_paineis[lado])
+	for p in combate.personagens:
+		if p.time == lado:
+			_mostrar_personagem(_paineis[lado], p)
+
+
+func _mostrar_personagem(painel: VBoxContainer, p: Personagem) -> void:
+	var cabeca := HBoxContainer.new()
+	cabeca.add_theme_constant_override("separation", 10)
+	painel.add_child(cabeca)
+	var peca := _tabuleiro.peca_de(p)
+	var moldura := PanelContainer.new()
+	moldura.add_theme_stylebox_override("panel", Estilo.caixa(Color("c8ab78"), Estilo.TIMES[p.time], 3, 2, 2))
+	moldura.add_child(Estilo.imagem(peca.retrato, Vector2(58, 70)))
+	cabeca.add_child(moldura)
+	var dados := VBoxContainer.new()
+	dados.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dados.add_theme_constant_override("separation", 3)
+	cabeca.add_child(dados)
+	var nome := Estilo.titulo(p.nome, 16)
+	nome.clip_text = true
+	nome.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	dados.add_child(nome)
+	dados.add_child(Estilo.rotulo("Time %s, nível %d" % [Combate.NOMES_TIME[p.time], p.nivel], 12, Estilo.TIMES[p.time].lightened(0.25)))
+	var vida := ProgressBar.new()
+	vida.max_value = p.vida_max
+	vida.value = p.vida
+	vida.show_percentage = false
+	vida.custom_minimum_size.y = 20
+	vida.add_theme_stylebox_override("background", Estilo.caixa(Color("120b07"), Color("7a5c30"), 1, 0, 2))
+	vida.add_theme_stylebox_override("fill", Estilo.caixa(Estilo.cor_vida(float(p.vida) / p.vida_max).darkened(0.15), Color(1, 1, 1, 0.25), 1, 0, 2))
+	var numero := Estilo.rotulo("%d / %d" % [p.vida, p.vida_max], 13)
+	numero.add_theme_font_override("font", Estilo.fonte_numero())
+	numero.add_theme_constant_override("outline_size", 4)
+	numero.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	numero.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	numero.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	numero.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	vida.add_child(numero)
+	dados.add_child(vida)
+
+	var vigor := HBoxContainer.new()
+	vigor.alignment = BoxContainer.ALIGNMENT_CENTER
+	vigor.add_theme_constant_override("separation", 20)
+	for tipo: String in p.reserva:
+		var gema := Gema.criar(tipo, str(p.reserva[tipo]), 44)
+		gema.tooltip_text = "%s na reserva: %d" % [Estilo.NOMES_VIGOR[tipo], p.reserva[tipo]]
+		gema.mouse_filter = Control.MOUSE_FILTER_PASS
+		if p.reserva[tipo] == 0:
+			gema.modulate = Color(0.5, 0.5, 0.55)
+		vigor.add_child(gema)
+	painel.add_child(vigor)
+	var numeros := HBoxContainer.new()
+	painel.add_child(numeros)
+	for par: Array in [["Mover", p.movimento_disponivel(combate.turno)], ["Mão", p.mao.size()], ["Baralho", p.baralho.size()], ["Descarte", p.descarte.size()]]:
+		var grupo := VBoxContainer.new()
+		grupo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grupo.add_theme_constant_override("separation", -4)
+		for l: Label in [Estilo.titulo(str(par[1]), 18), Estilo.rotulo(par[0], 11, Estilo.APAGADO)]:
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			grupo.add_child(l)
+		numeros.add_child(grupo)
+
+	var itens := HFlowContainer.new()
+	itens.add_theme_constant_override("h_separation", 5)
+	itens.add_theme_constant_override("v_separation", 5)
+	painel.add_child(itens)
+	for item in _equipamentos(p):
+		itens.add_child(_miniatura(item.id, "%s\n%s" % [item.nome, item.texto], Estilo.MOLDURAS.soldado))
+	for id in p.melhorias:
+		itens.add_child(_miniatura(id, "%s (melhoria ativa)\n%s" % [Cartas.nome(id), Cartas.obter(id).texto], Estilo.DESTAQUE))
+	for condicao: String in p.condicoes:
+		if not p.com_condicao(condicao, combate.turno):
+			continue
+		painel.add_child(_aviso_efeito(condicao.capitalize(), p.condicoes[condicao], Color("a184f0")))
+	if p.soma("exposto", combate.turno) > 0:
+		var ate: int = p.temps.filter(func(t: Dictionary) -> bool: return t.chave == "exposto").back().ate
+		painel.add_child(_aviso_efeito("Exposto (+%d)" % p.soma("exposto", combate.turno), ate, Color("e08a3c")))
+	for efeito: Dictionary in p.temps:
+		if efeito.chave in ["emboscada", "forca_interior", "sem_forca"] and efeito.ate >= combate.turno:
+			painel.add_child(_aviso_efeito({"emboscada": "De emboscada", "forca_interior": "Força Interior (+%d)" % efeito.valor, "sem_forca": "Sem pagar Força"}[efeito.chave], efeito.ate, Color("d9574a")))
+
+
+func _aviso_efeito(nome: String, ate: int, cor: Color) -> Control:
+	var aviso := PanelContainer.new()
+	aviso.add_theme_stylebox_override("panel", Estilo.caixa(cor.darkened(0.65), cor, 1, 4, 5))
+	aviso.add_child(Estilo.rotulo(nome + (" até o fim deste turno" if ate == combate.turno else " até o fim do próximo"), 12, cor.lightened(0.65)))
+	return aviso
+
+
+func _miniatura(id: String, dica: String, cor: Color) -> Control:
+	var quadro := PanelContainer.new()
+	quadro.add_theme_stylebox_override("panel", Estilo.caixa(Color.BLACK, cor, 1, 1, 4))
+	quadro.add_child(Estilo.imagem(Estilo.arte(id), Vector2(66, 39)))
+	quadro.tooltip_text = dica
+	return quadro
+
+
+## Itens em uso, com a descrição mostrada no Corpo e nos painéis.
+func _equipamentos(p: Personagem) -> Array[Dictionary]:
+	var lista: Array[Dictionary] = []
+	for espaco: String in CorposDB.ESPACOS:
+		var id: String = p.get(espaco)
+		if id != "":
+			lista.append(CorposDB.ficha(espaco, id))
+	return lista
+
+
+func _atualizar_acoes() -> void:
+	_limpar(_acoes)
+	_dica.text = ""
+	if combate.acabou or combate.em_escolha():
+		return
+	if vez_da_ia():
+		_dica.text = "O adversário está jogando..."
+		return
+	if combate.em_descarte():
+		_dica.text = "%s: marque as cartas que quer descartar antes de comprar." % ativo.nome
+		_acoes.add_child(Estilo.colorir(Estilo.botao("Manter todas" if marcadas.is_empty() else "Descartar %d e comprar" % marcadas.size(),
+			func() -> void: _enviar({"acao": "descartar", "cartas": marcadas.duplicate()})), Estilo.DESTAQUE))
+		return
+	match modo:
+		Modo.MOVER:
+			_dica.text = _texto_mover()
+			if combate.em_deslocar():
+				_acoes.add_child(Estilo.botao("Não mover agora", func() -> void: _enviar({"acao": "passar"}), "O movimento continua disponível neste turno, mas a prioridade passa ao adversário."))
+			else:
+				_acoes.add_child(Estilo.botao("Cancelar", _cancelar))
+			return
+		Modo.ALVO:
+			_dica.text = "Escolha o alvo de %s." % _nome_rascunho()
+			_acoes.add_child(Estilo.botao("Cancelar", _cancelar))
+			return
+		Modo.CONFIRMAR:
+			_dica.text = "Confirmar %s?" % _nome_rascunho()
+			_acoes.add_child(Estilo.colorir(Estilo.botao("Confirmar", func() -> void: _enviar(rascunho)), Estilo.DESTAQUE))
+			_acoes.add_child(Estilo.botao("Cancelar", _cancelar))
+			return
+	_acoes.add_child(Estilo.botao("Ver Mente" if ver_corpo else "Ver Corpo", func() -> void:
+		ver_corpo = not ver_corpo
+		_atualizar()))
+	if combate.em_janela():
+		_dica.text = _texto_janela()
+		if ativo.escudo != "" and combate.topo().janela == "ataque_declarado":
+			var motivo := combate.motivo_escudo(ativo)
+			var escudo: Dictionary = CorposDB.ESCUDOS[ativo.escudo]
+			var b := Estilo.botao("Erguer escudo (%s)" % Cartas.texto_custo(escudo.custo), func() -> void: _enviar({"acao": "escudo", "p": ativo.indice}), motivo)
+			b.disabled = motivo != ""
+			_acoes.add_child(b)
+		var atacando: bool = combate.topo().janela in ["ataque_escolhido", "ataque_bem_sucedido", "ataque_resolvido"]
+		_acoes.add_child(Estilo.botao("Não atacar de novo" if combate.topo().janela == "ataque_resolvido" else "Atacar sem reação" if atacando else "Não responder", func() -> void: _enviar({"acao": "passar"})))
+		return
+	var engajando := combate.em_engajar()
+	_dica.text = "Engajado! Ataque com a arma ou com uma carta de ataque." if engajando else "Arraste uma carta ao tabuleiro, clique no seu personagem para mover ou ataque."
+	if combate.em_golpe_extra(ativo):
+		_dica.text = "Segundo golpe! Escolha o ataque com a arma."
+	elif combate.em_investida(ativo):
+		_dica.text = "Investida! Escolha o golpe da arma: +%d de dano." % combate.topo().investida
+	var adversario_perdeu := combate.perdeu_a_vez(1 - ativo.time)
+	if adversario_perdeu and not engajando:
+		_dica.text = "Adversário atordoado! Você pode agir em sequência até encerrar o turno."
+	var motivo_mover := combate.motivo_mover(ativo)
+	var mover := Estilo.botao("Mover (%d)" % ativo.movimento_disponivel(combate.turno), _entrar_modo_mover, motivo_mover)
+	mover.disabled = motivo_mover != ""
+	if not engajando:
+		_acoes.add_child(mover)
+	var atacar := Estilo.botao("Atacar", _escolher_modo_ataque)
+	var motivos: Array = range(ativo.dados_arma().get("modos", []).size()).map(func(i: int) -> String: return combate.motivo_modo(ativo, i))
+	atacar.disabled = not "" in motivos
+	atacar.tooltip_text = "" if motivos.is_empty() or not atacar.disabled else motivos[0]
+	Estilo.colorir(atacar, Color("d9574a"))
+	_acoes.add_child(atacar)
+	if engajando:
+		_acoes.add_child(Estilo.botao("Não atacar", func() -> void: _enviar({"acao": "passar"}), "A prioridade passa ao adversário."))
+		return
+	_acoes.add_child(Estilo.colorir(Estilo.botao("Encerrar turno" if adversario_perdeu else "Passar", func() -> void: _enviar({"acao": "passar"}), "O adversário está atordoado: passar termina o turno." if adversario_perdeu else "O turno termina quando os dois passam em sequência."), Estilo.DESTAQUE))
+
+
+func _texto_janela() -> String:
+	var t := combate.topo()
+	var ref: Dictionary = t.ref
+	match t.janela:
+		"ataque_escolhido":
+			return "%s: %d de dano previsto. Usar uma reação de ataque?" % [ref.golpes[0].nome, combate.calcular_dano(ref.golpes[0])[0].dano]
+		"ataque_declarado", "antes_do_dano", "ataque_bem_sucedido":
+			var golpe: Dictionary = combate.calcular_dano(ref)[0]
+			var texto := "%s ataca %s com %s: %d de dano previsto." % [ref.atacante.nome, ref.alvo.nome, ref.nome, golpe.dano]
+			return texto + (" Reforçar o golpe?" if t.janela == "ataque_bem_sucedido" else " Responder?")
+		"ataque_resolvido":
+			return "Atacar de novo em seguida?"
+		"saiu_do_alcance":
+			return "%s saiu do alcance de %s. Aproveitar?" % [ref.alvo.nome, ativo.nome]
+		"engajado":
+			return "%s engajou %s e pode atacar. Responder antes?" % [ref.alvo.nome, ativo.nome]
+		"condicao":
+			return "%s ficará %s. Resistir?" % [ref.alvo.nome, ref.condicao]
+		"magia_declarada":
+			return "%s conjurou %s. Anular?" % [ref.p.nome, Cartas.nome(ref.id)]
+	return ""
+
+
+func _atualizar_mao() -> void:
+	var cartas: Array[CartaVisual] = []
+	var ids: Array = []
+	var fixas: Array[int] = []
+	_mao.interativa = not ver_corpo
+	if ver_corpo:
+		for item in _equipamentos(ativo):
+			cartas.append(CartaVisual.do_corpo(item.id, item.nome, item.custo, item.texto))
+			ids.append(item.id)
+		for id in ativo.melhorias:
+			cartas.append(CartaVisual.da_mente(id, Cartas.obter(id).custo))
+			ids.append(id)
+		_mao.mostrar(cartas, ids)
+		return
+	for i in ativo.mao.size():
+		var id := ativo.mao[i]
+		var motivo := "Vez do adversário." if vez_da_ia() else "" if combate.em_descarte() else combate.motivo_carta(ativo, i)
+		var selecionada: bool = i in marcadas or (rascunho.get("acao", "") == "carta" and rascunho.i == i)
+		if selecionada:
+			fixas.append(i)
+		cartas.append(CartaVisual.da_mente(id, combate.custo_carta(ativo, id), motivo, selecionada))
+		ids.append(id)
+	_mao.mostrar(cartas, ids, fixas)
+
+
+# --- Interação ---
+
+func _ao_clicar_carta(i: int) -> void:
+	if modo == Modo.MOVER or _animando or combate.acabou or vez_da_ia():
+		return
+	if combate.em_descarte():
+		if i in marcadas:
+			marcadas.erase(i)
+		else:
+			marcadas.append(i)
+		_atualizar()
+		return
+	var motivo := combate.motivo_carta(ativo, i)
+	if motivo != "":
+		_dica.text = motivo
+		return
+	_jogar_carta({"acao": "carta", "p": ativo.indice, "i": i})
+
+
+## Pede o que faltar (X, alvo, confirmação) e envia. "direto" pula a confirmação.
+func _jogar_carta(comando: Dictionary) -> void:
+	var id := ativo.mao[comando.i]
+	var carta := Cartas.obter(id)
+	if carta.tipo == "vigor":
+		_enviar(comando)
+	elif carta.has("x"):
+		var maximo := combate.x_maximo_carta(ativo, id)
+		_perguntar_x(carta.nome, carta.get("x_min", 0), maximo, comando)
+	else:
+		_continuar(comando)
+
+
+## Ao arrastar, mostra o alcance e a área da carta sob o cursor.
+func _ao_iniciar_arraste(i: int) -> void:
+	if combate.em_descarte():
+		return
+	var carta := Cartas.obter(ativo.mao[i])
+	rascunho = {"acao": "carta", "p": ativo.indice, "i": i}
+	modo = Modo.ALVO if carta.has("alvo") else Modo.LIVRE
+	_dica.text = "Solte %s sobre o alvo." % carta.nome if carta.has("alvo") else "Solte %s no tabuleiro para jogar." % carta.nome
+	_atualizar_destaques()
+
+
+func _ao_soltar_carta(i: int, lugar: Vector2) -> void:
+	if _animando or vez_da_ia():
+		return
+	var tem_alvo := modo == Modo.ALVO
+	var casa := _tabuleiro.casa_em(lugar)
+	var valida := not tem_alvo or casa in _alvos_rascunho()
+	modo = Modo.LIVRE
+	rascunho = {}
+	if combate.em_descarte():
+		_ao_clicar_carta(i)
+	elif lugar.y > size.y - 200:
+		_atualizar()
+	elif not valida:
+		_atualizar()
+		_dica.text = "Solte a carta sobre um alvo destacado."
+	else:
+		var comando := {"acao": "carta", "p": ativo.indice, "i": i, "direto": true}
+		if tem_alvo:
+			comando.casa = casa
+		_jogar_carta(comando)
+
+
+func _escolher_modo_ataque() -> void:
+	var modos: Array = ativo.dados_arma().modos
+	var nomes: Array = []
+	var motivos: Array = []
+	var investida: int = combate.topo().investida if combate.em_investida(ativo) else 0
+	for i in modos.size():
+		var dano: int = modos[i].get("dano", ativo.dados_arma().dano) + investida
+		var com_x: bool = modos[i].has("x") and investida == 0
+		nomes.append("%s: %s, dano %d%s" % [modos[i].nome, Cartas.texto_custo(combate.custo_modo(ativo, i), modos[i].x if com_x else ""), dano, " + X" if com_x else ""])
+		motivos.append(combate.motivo_modo(ativo, i))
+	_perguntar(ativo.dados_arma().nome, nomes, func(i: int) -> void:
+		var comando := {"acao": "atacar", "p": ativo.indice, "modo": i, "x": 0}
+		if modos[i].has("x"):
+			_perguntar_x(modos[i].nome, modos[i].get("x_min", 0), combate.x_maximo_modo(ativo, i), comando)
+		else:
+			_continuar(comando), true, motivos)
+
+
+func _perguntar_x(titulo: String, minimo: int, maximo: int, comando: Dictionary) -> void:
+	if minimo == maximo:
+		comando.x = minimo
+		_continuar(comando)
+		return
+	_perguntar("%s: valor de X" % titulo, range(minimo, maximo + 1).map(func(n: int) -> String: return str(n)), func(i: int) -> void:
+		comando.x = minimo + i
+		_continuar(comando))
+
+
+## Depois de X e modo: pede o alvo, se houver, ou a confirmação.
+func _continuar(comando: Dictionary) -> void:
+	if comando.get("direto", false):
+		_enviar(comando)
+		return
+	rascunho = comando
+	modo = Modo.ALVO if not _alvos_rascunho().is_empty() else Modo.CONFIRMAR
+	_atualizar()
+
+
+func _alvos_rascunho() -> Array[Vector2i]:
+	if rascunho.get("acao", "") == "atacar":
+		return combate.inimigos_em(ativo, combate.casas_arma(ativo))
+	if rascunho.get("acao", "") == "carta" and Cartas.obter(ativo.mao[rascunho.i]).has("alvo"):
+		return combate.alvos_carta(ativo, ativo.mao[rascunho.i])
+	return []
+
+
+func _nome_rascunho() -> String:
+	var texto: String = ativo.dados_arma().nome if rascunho.acao == "atacar" else Cartas.nome(ativo.mao[rascunho.i])
+	return texto + (" (X = %d)" % rascunho.x if rascunho.get("x", 0) > 0 else "")
+
+
+func _entrar_modo_mover() -> void:
+	modo = Modo.MOVER
+	_atualizar()
+
+
+func _cancelar() -> void:
+	modo = Modo.LIVRE
+	rascunho = {}
+	_atualizar()
+
+
+func _ao_clicar_casa(casa: Vector2i) -> void:
+	if _animando or combate.acabou or vez_da_ia() or combate.em_escolha() or combate.em_descarte():
+		return
+	match modo:
+		Modo.MOVER:
+			if combate.casas_movimento(ativo).has(casa):
+				_enviar({"acao": "mover", "p": ativo.indice, "casa": casa})
+		Modo.ALVO, Modo.CONFIRMAR:
+			if casa in _alvos_rascunho():
+				rascunho.casa = casa
+				modo = Modo.CONFIRMAR
+				_atualizar()
+		Modo.LIVRE:
+			var p := combate.em(casa)
+			if p == null:
+				return
+			if p.time != combate.quem_decide():
+				_atacar_peca(p)
+			elif p == ativo and combate.motivo_mover(p) == "":
+				_entrar_modo_mover()
+			else:
+				ativo = p
+				_atualizar()
+
+
+## Clicar em um inimigo ao alcance é um atalho para atacar.
+func _atacar_peca(alvo: Personagem) -> void:
+	if alvo.pos in combate.inimigos_em(ativo, combate.casas_arma(ativo)) \
+			and range(ativo.dados_arma().modos.size()).any(func(i: int) -> bool: return combate.motivo_modo(ativo, i) == ""):
+		_escolher_modo_ataque()
+
+
+func _unhandled_key_input(e: InputEvent) -> void:
+	if e.is_action_pressed("ui_cancel") and _tela != null and not _animando and modo != Modo.LIVRE:
+		_cancelar()
+
+
+func _ao_apontar_casa(_casa: Vector2i) -> void:
+	_atualizar_destaques()
+	if modo == Modo.MOVER:
+		_dica.text = _texto_mover()
+
+
+func _texto_mover() -> String:
+	var custos := combate.casas_movimento(ativo)
+	if custos.has(_tabuleiro.apontada):
+		for inimigo in combate.saidas_do_alcance(ativo, combate.caminho_ate(ativo, _tabuleiro.apontada, custos)):
+			if _tabuleiro.peca_de(inimigo).classe == "soldado":
+				return "Cuidado: este caminho sai do alcance de %s, que pode reagir." % inimigo.nome
+	return "Escolha uma casa para mover %s.%s" % [ativo.nome, " As douradas engajam o inimigo." if not _tabuleiro.area.is_empty() else ""]
+
+
+func _atualizar_destaques() -> void:
+	_tabuleiro.destaques.clear()
+	_tabuleiro.area.clear()
+	_tabuleiro.cor_destaque = Color("3f7dff")
+	if modo == Modo.MOVER:
+		_tabuleiro.destaques.assign(combate.casas_movimento(ativo).keys())
+		for casa in _tabuleiro.destaques:
+			if combate.engaja_de(ativo, casa):
+				_tabuleiro.area.append(casa)
+	elif modo in [Modo.ALVO, Modo.CONFIRMAR]:
+		var alvos := _alvos_rascunho()
+		_tabuleiro.cor_destaque = Color("ff4a3a")
+		if rascunho.acao == "atacar":
+			_tabuleiro.destaques = combate.casas_arma(ativo)
+		elif not alvos.is_empty():
+			_tabuleiro.destaques = combate.mapa.casas_no_alcance(ativo.pos, Cartas.obter(ativo.mao[rascunho.i]).alcance)
+		var foco: Vector2i = rascunho.get("casa", _tabuleiro.apontada)
+		if foco in alvos:
+			_tabuleiro.area = [foco] as Array[Vector2i] if rascunho.acao == "atacar" else combate.area_carta(ativo, ativo.mao[rascunho.i], foco)
+	_tabuleiro.prefere_pecas = modo in [Modo.ALVO, Modo.CONFIRMAR] and (rascunho.acao == "atacar" or Cartas.obter(ativo.mao[rascunho.i]).get("alvo", "") == "inimigo")
+	_tabuleiro.atualizar_marcas()
+
+
+func _enviar(comando: Dictionary) -> void:
+	if _animando:
+		return
+	if comando.acao == "carta":
+		_origem = _mao.tirar(comando.i)
+	var erro := combate.executar(comando)
+	if erro != "":
+		_origem = Vector2.INF
+		_cancelar()
+		_dica.text = erro
+
+
+# --- Janela de perguntas ---
+
+func _perguntar(titulo: String, opcoes: Array, ao_escolher: Callable, pode_cancelar := true, motivos: Array = [], cores: Array = []) -> void:
+	var coluna := _abrir_janela(titulo)
+	var lista := HFlowContainer.new()
+	lista.alignment = FlowContainer.ALIGNMENT_CENTER
+	lista.custom_minimum_size.x = 480
+	lista.add_theme_constant_override("h_separation", 10)
+	lista.add_theme_constant_override("v_separation", 10)
+	coluna.add_child(lista)
+	for i in opcoes.size():
+		var motivo: String = motivos[i] if i < motivos.size() else ""
+		var b := Estilo.botao(opcoes[i], func() -> void:
+			_fechar_pergunta()
+			ao_escolher.call(i), motivo)
+		b.disabled = motivo != ""
+		b.custom_minimum_size = Vector2(56, 44)
+		if i < cores.size():
+			Estilo.colorir(b, cores[i])
+			b.custom_minimum_size = Vector2(146, 60)
+			b.add_theme_font_override("font", Estilo.fonte_titulo())
+			b.add_theme_font_size_override("font_size", 19)
+		lista.add_child(b)
+	if pode_cancelar:
+		coluna.add_child(Estilo.botao("Cancelar", _fechar_pergunta))
+
+
+func _perguntar_carta(titulo: String, ids: Array, ao_escolher: Callable) -> void:
+	var coluna := _abrir_janela(titulo)
+	var rolagem := ScrollContainer.new()
+	rolagem.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	rolagem.custom_minimum_size = Vector2(minf(size.x - 120, ids.size() * (CartaVisual.TAMANHO.x + 14) + 16), CartaVisual.TAMANHO.y + 26)
+	coluna.add_child(rolagem)
+	var margem := MarginContainer.new()
+	for borda: String in ["left", "right", "top", "bottom"]:
+		margem.add_theme_constant_override("margin_" + borda, 10)
+	rolagem.add_child(margem)
+	var lista := HBoxContainer.new()
+	lista.add_theme_constant_override("separation", 14)
+	margem.add_child(lista)
+	for i in ids.size():
+		var c := CartaVisual.da_mente(ids[i], Cartas.obter(ids[i]).custo)
+		c.pressed.connect(func() -> void:
+			_fechar_pergunta()
+			ao_escolher.call(i))
+		lista.add_child(c)
+
+
+func _abrir_janela(titulo: String) -> VBoxContainer:
+	_fechar_pergunta()
+	_sobreposto = ColorRect.new()
+	_sobreposto.color = Color(0, 0, 0, 0.5)
+	_sobreposto.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_sobreposto)
+	var centro := CenterContainer.new()
+	centro.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_sobreposto.add_child(centro)
+	var painel := PanelContainer.new()
+	painel.add_theme_stylebox_override("panel", Estilo.couro(30))
+	centro.add_child(painel)
+	var coluna := VBoxContainer.new()
+	coluna.add_theme_constant_override("separation", 16)
+	painel.add_child(coluna)
+	var texto := Estilo.titulo(titulo, 24, Estilo.DESTAQUE)
+	texto.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	coluna.add_child(texto)
+	_sobreposto.modulate.a = 0
+	_tween().tween_property(_sobreposto, "modulate:a", 1.0, 0.12)
+	return coluna
+
+
+func _fechar_pergunta() -> void:
+	_saindo = false
+	if _sobreposto != null:
+		_sobreposto.queue_free()
+		_sobreposto = null
+
+
+func _pedir_saida() -> void:
+	_perguntar("Sair desta partida?", ["Sair"], func(_i: int) -> void: _abrir_preparacao())
+	_saindo = true
+
+
+func _abrir_som() -> void:
+	var coluna := _abrir_janela("Som")
+	for par: Array in [["Efeitos", "Efeitos"], ["Musica", "Música e ambiente"]]:
+		var linha := HBoxContainer.new()
+		linha.add_theme_constant_override("separation", 14)
+		var nome := Estilo.rotulo(par[1], 17)
+		nome.custom_minimum_size.x = 160
+		linha.add_child(nome)
+		var barra := HSlider.new()
+		barra.max_value = 1.0
+		barra.step = 0.05
+		barra.value = Som.volumes[par[0]]
+		barra.custom_minimum_size = Vector2(240, 28)
+		barra.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		barra.value_changed.connect(func(v: float) -> void: Som.mudar_volume(par[0], v))
+		if par[0] == "Efeitos":
+			barra.drag_ended.connect(func(_mudou: bool) -> void: Som.tocar("espada"))
+		linha.add_child(barra)
+		coluna.add_child(linha)
+	coluna.add_child(Estilo.botao("Fechar", func() -> void:
+		Som.guardar()
+		_fechar_pergunta()))
+	# Continua aberta enquanto a IA joga, como a pergunta de saída.
+	_saindo = true
+
+
+func _limpar(no: Node) -> void:
+	for filho in no.get_children():
+		no.remove_child(filho)
+		filho.queue_free()

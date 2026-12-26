@@ -1,0 +1,1322 @@
+extends SceneTree
+## Regras:   godot --headless --path <projeto> --script res://testes/testes.gd
+## IA:       o mesmo comando seguido de "-- ia=0" (0 a 5)
+## Partidas: o mesmo comando seguido de "-- lote=0" (lotes 0 a 3, podem rodar em paralelo)
+
+var falhas := 0
+var total := 0
+
+
+func _initialize() -> void:
+	var lote := -1
+	var ia := -1
+	for argumento in OS.get_cmdline_user_args():
+		if argumento.begins_with("lote="):
+			lote = argumento.trim_prefix("lote=").to_int()
+		elif argumento.begins_with("ia="):
+			ia = argumento.trim_prefix("ia=").to_int()
+	if ia >= 0:
+		partidas_ia(ia)
+	elif lote >= 0:
+		partidas_aleatorias(lote)
+	else:
+		for metodo in get_method_list():
+			if str(metodo.name).begins_with("teste_"):
+				call(metodo.name)
+	print("%d verificações, %d falhas" % [total, falhas])
+	quit(1 if falhas > 0 else 0)
+
+
+func ok(condicao: bool, texto: String) -> void:
+	total += 1
+	if not condicao:
+		falhas += 1
+		print("FALHOU: ", texto)
+
+
+func igual(obtido: Variant, esperado: Variant, texto: String) -> void:
+	ok(obtido == esperado, "%s (esperado %s, obtido %s)" % [texto, esperado, obtido])
+
+
+## Dois personagens lado a lado, sem cartas, com 20 de cada vigor e prioridade do time 0.
+func cena(a := {}, b := {}, distancia := 1) -> Combate:
+	var c := Combate.new()
+	var base := {"nome": "A", "arma": "espada", "armadura": "", "escudo": "", "baralho": [], "time": 0}
+	var outro := {"nome": "B", "arma": "espada", "armadura": "", "escudo": "", "baralho": [], "time": 1}
+	base.merge(a, true)
+	outro.merge(b, true)
+	c.iniciar([base, outro], "arena", 1)
+	c.inicial = 0
+	c.prioridade = 0
+	c.personagens[0].pos = Vector2i(1, 0)
+	c.personagens[1].pos = Vector2i(1 + distancia, 0)
+	for p in c.personagens:
+		p.reserva = {"F": 20, "D": 20, "I": 20}
+	return c
+
+
+func dar(c: Combate, p: int, ids: Array) -> void:
+	for id: String in ids:
+		c.personagens[p].mao.append(id)
+
+
+func carta(c: Combate, p: int, id: String, extra := {}) -> String:
+	var comando := {"acao": "carta", "p": p, "i": c.personagens[p].mao.find(id)}
+	comando.merge(extra)
+	return c.executar(comando)
+
+
+func atacar(c: Combate, p := 0, modo := 0, x := 0) -> String:
+	return c.executar({"acao": "atacar", "p": p, "modo": modo, "x": x, "casa": c.personagens[1 - p].pos})
+
+
+func teste_dados() -> void:
+	for id: String in PersonagensDB.MODELOS:
+		igual(Personagem.validar(PersonagensDB.MODELOS[id]).size(), 0, "modelo válido: " + id)
+		igual(Personagem.avisos(PersonagensDB.MODELOS[id]).size(), 0, "modelo nos limites: " + id)
+		for c: String in PersonagensDB.MODELOS[id].baralho:
+			ok(not Cartas.obter(c).is_empty(), "carta existe: " + c)
+	igual(TruquesDB.CARTAS.size(), 13, "13 truques")
+	igual(HabilidadesDB.CARTAS.size(), 43, "43 habilidades")
+
+
+func teste_estatisticas() -> void:
+	var e := Estatisticas.calcular(["vigor_forca", "vigor_forca", "vigor_forca", "vigor_forca", "vigor_forca",
+		"evasao", "evasao", "evasao", "evasao", "contra_atacar"])
+	igual([e.vigor, e.truque, e.habilidade], [5, 4, 1], "conta por tipo")
+	igual(e.gera.F, 10, "vigor gerado")
+	igual(e.custa, {"F": 1, "D": 13, "I": 0}, "custo por tipo")
+	ok(is_equal_approx(e.vigor_por_mao, 2.5), "vigor por mão")
+	ok(is_equal_approx(e.mao_sem_vigor, 1.0 / 252.0), "chance de mão sem vigor")
+	igual(Estatisticas.calcular([]).total, 0, "baralho vazio")
+
+
+func teste_baralhos_salvos() -> void:
+	BaralhosSalvos.caminho = "user://teste_baralhos.json"
+	var config: Dictionary = PersonagensDB.MODELOS.soldado_3.duplicate(true)
+	config.nome = "Teste"
+	config.baralho.append("carta_que_nao_existe")
+	ok(BaralhosSalvos.salvar(config), "salva")
+	var lido: Dictionary = BaralhosSalvos.todos().Teste
+	igual(lido.baralho, PersonagensDB.MODELOS.soldado_3.baralho, "lê de volta e ignora carta desconhecida")
+	igual(typeof(lido.nivel), TYPE_INT, "nível continua inteiro")
+	BaralhosSalvos.apagar("Teste")
+	ok(BaralhosSalvos.todos().is_empty(), "apaga")
+	config.classe = "mago"
+	BaralhosSalvos.salvar(config)
+	igual(BaralhosSalvos.todos().Teste.classe, "mago", "guarda a classe escolhida")
+	var antigo: Dictionary = PersonagensDB.MODELOS.mago_3.duplicate(true)
+	antigo.nome = "Antigo"
+	antigo.erase("classe")
+	BaralhosSalvos.salvar(antigo)
+	igual(BaralhosSalvos.todos().Antigo.classe, "mago", "baralho antigo recebe a classe das habilidades")
+	DirAccess.remove_absolute(BaralhosSalvos.caminho)
+
+
+func teste_vigor() -> void:
+	var c := cena()
+	dar(c, 0, ["vigor_forca"])
+	igual(carta(c, 0, "vigor_forca"), "", "joga vigor")
+	igual(c.personagens[0].reserva.F, 22, "soma o número da carta")
+	igual(c.prioridade, 0, "vigor não passa prioridade")
+
+
+func teste_ataque_e_limite() -> void:
+	var c := cena()
+	igual(atacar(c, 0, 0, 2), "", "ataca")
+	igual(c.personagens[1].vida, 24, "4 + 2 de dano")
+	igual(c.personagens[0].reserva.F, 15, "paga 3 + 2")
+	igual(c.prioridade, 1, "ataque passa prioridade")
+	c.executar({"acao": "passar"})
+	ok(atacar(c, 0, 0) != "", "modo 1/turno bloqueado")
+	igual(atacar(c, 0, 1), "", "outro modo liberado")
+	igual(c.personagens[1].vida, 21, "golpe ágil causa 3")
+
+
+func teste_reducao_minimo_e_quebra() -> void:
+	var c := cena({}, {"armadura": "placas"})
+	atacar(c)
+	igual(c.personagens[1].vida, 29, "dano mínimo 1")
+	c = cena({"arma": "martelo"}, {"armadura": "couro_reforcado"})
+	dar(c, 0, ["posicao_ofensiva"])
+	atacar(c)
+	carta(c, 0, "posicao_ofensiva")
+	igual(c.personagens[1].vida, 12, "20 - 2 de dano")
+	igual(c.personagens[1].armadura, "", "limiar 10 quebra o couro")
+
+
+func teste_defesa_fisica_e_arcana() -> void:
+	for caso: Array in [["couro_reforcado", 30 - 5, 30 - 2], ["manto_runico", 30 - 3, 30 - 4]]:
+		var c := cena({}, {"armadura": caso[0]})
+		c.personagens[0].reserva.I = 20
+		dar(c, 0, ["lanca_arcana"])
+		carta(c, 0, "lanca_arcana", {"casa": c.personagens[1].pos, "x": 0})
+		igual(c.personagens[1].vida, caso[1], "magia contra " + caso[0])
+		c = cena({}, {"armadura": caso[0]})
+		atacar(c)
+		igual(c.personagens[1].vida, caso[2], "espada contra " + caso[0])
+	# Só o tipo de dano defendido quebra o item.
+	var c := cena({"arma": "martelo"}, {"armadura": "manto_runico"})
+	atacar(c)
+	igual([c.personagens[1].vida, c.personagens[1].armadura], [20, "manto_runico"], "martelo não quebra o manto")
+	for caso: Array in [["manto_runico", ""], ["couro_reforcado", "couro_reforcado"]]:
+		c = cena({}, {"armadura": caso[0]})
+		c.personagens[0].reserva.I = 20
+		dar(c, 0, ["lanca_arcana"])
+		carta(c, 0, "lanca_arcana", {"casa": c.personagens[1].pos, "x": 4})
+		igual(c.personagens[1].armadura, caso[1], "magia de 9 contra " + caso[0])
+	# Escudos arcanos só respondem a magia; o orbe é pago com Inteligência.
+	c = cena({}, {"escudo": "orbe_protetor"})
+	atacar(c)
+	ok(not c.em_janela(), "orbe não responde a espada")
+	c = cena({}, {"escudo": "escudo_metal"})
+	c.personagens[0].reserva.I = 20
+	dar(c, 0, ["lanca_arcana"])
+	carta(c, 0, "lanca_arcana", {"casa": c.personagens[1].pos, "x": 0})
+	ok(not c.em_janela(), "escudo físico não responde a magia")
+	c = cena({}, {"escudo": "orbe_protetor"})
+	c.personagens[0].reserva.I = 20
+	c.personagens[1].reserva = {"F": 0, "D": 0, "I": 2}
+	dar(c, 0, ["lanca_arcana"])
+	carta(c, 0, "lanca_arcana", {"casa": c.personagens[1].pos, "x": 0})
+	igual(c.executar({"acao": "escudo", "p": 1}), "", "ergue o orbe")
+	igual([c.personagens[1].vida, c.personagens[1].reserva.I, c.personagens[1].escudo], [28, 0, "orbe_protetor"], "5 - 3")
+
+
+func teste_escudo() -> void:
+	var c := cena({}, {"escudo": "escudo_metal"})
+	atacar(c)
+	ok(c.em_janela(), "abre janela de resposta")
+	igual(c.quem_decide(), 1, "defensor decide")
+	igual(c.executar({"acao": "escudo", "p": 1}), "", "ergue o escudo")
+	igual(c.personagens[1].vida, 29, "4 - 3")
+	igual(c.prioridade, 1, "prioridade vai ao defensor")
+
+
+func teste_evasao() -> void:
+	var c := cena()
+	dar(c, 1, ["evasao"])
+	atacar(c)
+	igual(carta(c, 1, "evasao"), "", "esquiva")
+	igual(c.personagens[1].vida, 30, "sem dano")
+	c = cena({}, {"armadura": "couro_reforcado"})
+	dar(c, 1, ["evasao"])
+	atacar(c)
+	ok(not c.em_janela(), "armadura impede esquiva")
+
+
+func teste_vigor_da_mao_na_resposta() -> void:
+	var c := cena()
+	c.personagens[1].reserva = {"F": 0, "D": 1, "I": 0}
+	dar(c, 1, ["evasao", "vigor_destreza"])
+	atacar(c)
+	ok(c.em_janela(), "janela considera vigor da mão")
+	ok(carta(c, 1, "evasao") != "", "ainda sem vigor")
+	carta(c, 1, "vigor_destreza")
+	igual(carta(c, 1, "evasao"), "", "paga após gerar")
+
+
+func teste_aparar() -> void:
+	var c := cena({"arma": "machado"})
+	dar(c, 1, ["aparar"])
+	atacar(c)
+	carta(c, 1, "aparar")
+	igual(c.personagens[1].vida, 28, "6 - 4")
+	ok(atacar(c, 1) != "", "quem apara não ataca")
+
+
+func teste_contra_ataque() -> void:
+	var c := cena()
+	dar(c, 1, ["contra_atacar"])
+	atacar(c)
+	igual(c.topo().janela, "antes_do_dano", "janela certa")
+	carta(c, 1, "contra_atacar")
+	igual(c.personagens[0].vida, 26, "contra-ataque causa 4")
+	igual(c.personagens[1].vida, 26, "ataque original continua")
+	igual(c.prioridade, 1, "prioridade segue o autor da ação")
+
+
+func teste_transpassar() -> void:
+	var c := cena()
+	dar(c, 0, ["transpassar"])
+	atacar(c)
+	igual(c.quem_decide(), 0, "atacante decide")
+	carta(c, 0, "transpassar")
+	igual(c.personagens[1].vida, 23, "4 + 3")
+
+
+func teste_golpe_oportuno() -> void:
+	var c := cena()
+	dar(c, 1, ["golpe_oportuno"])
+	dar(c, 0, ["evasao"])
+	igual(c.executar({"acao": "mover", "p": 0, "casa": Vector2i(0, 0)}), "", "move")
+	igual(c.topo().get("janela", ""), "saiu_do_alcance", "janela de oportunidade")
+	carta(c, 1, "golpe_oportuno")
+	ok(not c.em_janela(), "não pode esquivar")
+	igual(c.personagens[0].vida, 26, "golpe acerta")
+	igual(c.prioridade, 1, "mover passa prioridade")
+
+
+func teste_golpe_oportuno_ao_atravessar() -> void:
+	# De (1, 0) a (3, 0), B está em (2, 1): o caminho mais curto entra e sai do alcance dele.
+	var c := cena({}, {}, 2)
+	var a := c.personagens[0]
+	c.personagens[1].pos = Vector2i(2, 1)
+	a.reserva = {"F": 0, "D": 0, "I": 0}
+	c.mapa = Mapa.new()
+	c.mapa.tamanho = Vector2i(9, 9)
+	dar(c, 1, ["golpe_oportuno"])
+	a.pos = Vector2i(1, 0)
+	ok(not a.pos in c.casas_arma(c.personagens[1]), "começa fora do alcance")
+	var eventos: Array = []
+	c.ocorreu.connect(func(e: Dictionary) -> void: eventos.append(e))
+	igual(c.executar({"acao": "mover", "p": 0, "casa": Vector2i(3, 0)}), "", "atravessa")
+	igual([c.topo().get("janela", ""), a.pos, a.mov_gasto], ["saiu_do_alcance", Vector2i(3, 0), 2], "atravessar abre a janela")
+	carta(c, 1, "golpe_oportuno")
+	igual([a.vida, c.prioridade, c.pilha.size()], [26, 1, 0], "o golpe acerta e a prioridade passa")
+	# Com caminho pela frente: para ao sair, leva o golpe e segue até o destino.
+	for enraizado in [false, true]:
+		c = cena({}, {}, 2)
+		a = c.personagens[0]
+		c.mapa = Mapa.new()
+		c.mapa.tamanho = Vector2i(9, 9)
+		a.pos = Vector2i(1, 0)
+		a.reserva = {"F": 0, "D": 0, "I": 0}
+		c.personagens[1].pos = Vector2i(2, 1)
+		dar(c, 1, ["golpe_oportuno"])
+		c.executar({"acao": "mover", "p": 0, "casa": Vector2i(4, 0)})
+		igual([a.pos, a.mov_gasto], [Vector2i(3, 0), 2], "para no momento em que sai")
+		var copia := c.clonar(1, 1)
+		copia.executar({"acao": "passar"})
+		igual([copia.personagens[0].pos, a.pos], [Vector2i(4, 0), Vector2i(3, 0)], "a simulação da IA segue sem mexer no original")
+		if enraizado:
+			a.condicoes["enraizado"] = c.turno
+		carta(c, 1, "golpe_oportuno")
+		igual([a.pos, a.vida], [Vector2i(3, 0) if enraizado else Vector2i(4, 0), 26], "segue o caminho, a menos que fique preso")
+	# Morto no caminho, não chega ao destino.
+	c = cena({}, {}, 2)
+	a = c.personagens[0]
+	c.mapa = Mapa.new()
+	c.mapa.tamanho = Vector2i(9, 9)
+	a.pos = Vector2i(1, 0)
+	a.vida = 1
+	c.personagens[1].pos = Vector2i(2, 1)
+	dar(c, 1, ["golpe_oportuno"])
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(4, 0)})
+	carta(c, 1, "golpe_oportuno")
+	igual([a.vivo(), a.pos, c.acabou], [false, Vector2i(3, 0), true], "cai onde levou o golpe")
+	# Havendo caminho igualmente curto por fora do alcance, usa esse.
+	c = cena({}, {}, 2)
+	a = c.personagens[0]
+	c.mapa = Mapa.new()
+	c.mapa.tamanho = Vector2i(9, 9)
+	a.pos = Vector2i(3, 3)
+	c.personagens[1].pos = Vector2i(5, 3)
+	dar(c, 1, ["golpe_oportuno"])
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(4, 5)})
+	igual([a.pos, c.em_janela()], [Vector2i(4, 5), false], "desvia do alcance quando não custa mais")
+
+
+func teste_engajar() -> void:
+	var c := cena({}, {}, 3)
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(3, 0)})
+	ok(c.em_engajar(), "engaja ao chegar no alcance")
+	igual(c.quem_decide(), 0, "mantém a vez")
+	dar(c, 0, ["vigor_forca", "posicao_ofensiva"])
+	igual(carta(c, 0, "vigor_forca"), "", "pode gerar vigor")
+	ok(carta(c, 0, "posicao_ofensiva") != "", "mas não jogar outras cartas")
+	igual(atacar(c), "", "ataca em seguida")
+	igual(c.topo().get("janela", ""), "ataque_escolhido", "pergunta pela reação de ataque")
+	c.executar({"acao": "passar"})
+	igual([c.personagens[1].vida, c.prioridade, c.pilha.size()], [26, 1, 0], "depois do ataque a prioridade passa")
+	c = cena({}, {}, 3)
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(3, 0)})
+	c.executar({"acao": "passar"})
+	igual([c.prioridade, c.passes], [1, 0], "recusar não conta como passar o turno")
+	c = cena({}, {}, 3)
+	c.personagens[0].reserva = {"F": 0, "D": 0, "I": 0}
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(3, 0)})
+	igual(c.prioridade, 1, "sem vigor para atacar, a prioridade passa")
+	c = cena({}, {}, 5)
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(3, 0)})
+	igual(c.prioridade, 1, "longe do inimigo não engaja")
+	c = cena({"arma": "arco_curto"}, {}, 3)
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(2, 0)})
+	igual(c.prioridade, 1, "arma de projétil não engaja")
+
+
+func teste_engajar_com_carta_de_ataque() -> void:
+	var c := cena({"escudo": "escudo_metal"}, {}, 3)
+	dar(c, 0, ["golpear_escudo", "golpe_oportuno", "recuperar_folego"])
+	c.personagens[0].reserva.F = 3
+	c.personagens[0].reserva.D = 0
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(3, 0)})
+	ok(c.em_engajar(), "engaja")
+	ok(carta(c, 0, "recuperar_folego") != "", "carta que não é ataque fica de fora")
+	ok(carta(c, 0, "golpe_oportuno") != "", "ataque de resposta também")
+	ok(carta(c, 0, "golpear_escudo", {"casa": Vector2i(9, 9)}) != "" and c.em_engajar(), "alvo inválido não gasta o engajar")
+	igual(carta(c, 0, "golpear_escudo", {"casa": Vector2i(4, 0)}), "", "golpeia com o escudo")
+	igual([c.personagens[1].vida, c.personagens[1].com_condicao("atordoado", 1)], [27, true], "causa 3 e atordoa")
+	igual([c.prioridade, c.pilha.size(), c.passes], [0, 0, 1], "o atordoado perde a vez e a prioridade volta")
+	# Sem vigor para a arma, mas com vigor para a carta, ainda pode engajar.
+	c = cena({"arma": "machado"}, {}, 3)
+	c.personagens[0].arma = "adaga"
+	c.personagens[0].escudo = "escudo_metal"
+	c.personagens[0].reserva = {"F": 3, "D": 0, "I": 0}
+	dar(c, 0, ["golpear_escudo"])
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(3, 0)})
+	ok(c.em_engajar(), "engaja só com a carta de ataque")
+
+
+func teste_reacoes_de_ataque() -> void:
+	# Reforça também uma carta de ataque, e o defensor responde depois, já sabendo do reforço.
+	var c := cena({"escudo": "escudo_madeira"}, {})
+	dar(c, 0, ["golpear_escudo", "peso_do_corpo", "diminuir_espaco", "posicao_ofensiva", "sobrecarga", "vigor_forca"])
+	dar(c, 1, ["evasao"])
+	carta(c, 0, "golpear_escudo", {"casa": c.personagens[1].pos})
+	igual(c.topo().get("janela", ""), "ataque_escolhido", "carta de ataque também aceita reação")
+	ok(carta(c, 0, "posicao_ofensiva") != "", "Posição Ofensiva só com arma")
+	ok(carta(c, 0, "sobrecarga") != "", "Sobrecarga só com magia")
+	igual(carta(c, 0, "peso_do_corpo", {"x": 1}), "", "Peso do Corpo no golpe de escudo")
+	igual(carta(c, 0, "diminuir_espaco", {"x": 3}), "", "mais de uma reação no mesmo ataque")
+	igual([c.topo().get("janela", ""), c.quem_decide()], ["ataque_declarado", 1], "depois responde o defensor")
+	igual(c.calcular_dano(c.topo().ref)[0].dano, 10, "2 + 2 + 6")
+	c.executar({"acao": "passar"})
+	igual([c.personagens[1].vida, c.personagens[0].movimento_disponivel(1)], [20, 0], "causa o dano e gasta o movimento")
+	# O reforço vale só para aquele ataque; Posição Ofensiva dura o turno.
+	c = cena()
+	dar(c, 0, ["diminuir_espaco", "posicao_ofensiva", "posicao_ofensiva"])
+	atacar(c, 0, 1)
+	carta(c, 0, "diminuir_espaco", {"x": 1})
+	carta(c, 0, "posicao_ofensiva")
+	ok(not c.em_janela(), "o dobro não acumula")
+	igual(c.personagens[1].vida, 22, "3 x 2 + 2")
+	c.executar({"acao": "passar"})
+	atacar(c, 0, 1)
+	igual(c.personagens[1].vida, 16, "3 x 2 no segundo ataque")
+	# Uma só reação vale para todos os alvos da magia.
+	c = cena({}, {}, 2)
+	c.personagens[1].pos = Vector2i(1, 2)
+	dar(c, 0, ["explosao_arcana", "sobrecarga"])
+	carta(c, 0, "explosao_arcana", {"casa": Vector2i(1, 1)})
+	var copia := c.clonar(0, 1)
+	carta(copia, 0, "sobrecarga")
+	igual([copia.personagens[0].vida, copia.personagens[1].vida, c.personagens[1].vida], [19, 22, 30], "dobra nos dois alvos, também na cópia")
+	# A IA usa a reação para derrubar o alvo.
+	c = cena()
+	c.personagens[1].vida = 10
+	dar(c, 0, ["diminuir_espaco"])
+	var ia := IA.criar(0, 1)
+	c.personagens[0].reserva = {"F": 3, "D": 1, "I": 0}
+	igual(ia.decidir(c).acao, "atacar", "IA ataca")
+	c.executar(ia.decidir(c))
+	igual(ia.decidir(c).get("x", 0), 3, "IA reforça ao máximo")
+	c.executar(ia.decidir(c))
+	ok(c.acabou, "e vence")
+
+
+func teste_ia_nao_trava_a_mao() -> void:
+	var c := cena({"arma": "besta_pesada"}, {"arma": "besta_pesada"})
+	c.personagens[0].reserva.I = 0
+	dar(c, 0, ["sobrecarga", "aumentar_eficiencia", "repulsao", "aumentar_eficiencia", "passos_pesados"])
+	c.pilha.append({"t": "descarte", "p": c.personagens[0]})
+	ok(IA.criar(0, 1).decidir(c).cartas.size() >= 3, "troca cartas paradas para buscar vigor")
+
+
+func teste_ia_evita_engajamento() -> void:
+	var mago := {"arma": "besta_pesada"}
+	# Soldado encostou e gastou o movimento: a IA foge para fora do alcance.
+	var c := cena(mago, {"arma": "martelo"})
+	c.personagens[0].reserva = {"F": 0, "D": 0, "I": 0}
+	c.personagens[0].pos = Vector2i(5, 1)
+	c.personagens[1].pos = Vector2i(6, 1)
+	c.personagens[1].mov_gasto = 3
+	var k := IA.criar(0, 1).decidir(c)
+	igual(k.acao, "mover", "foge quando encostam")
+	c.executar(k)
+	ok(Mapa.distancia(c.personagens[0].pos, c.personagens[1].pos) >= 4, "abre a maior distância possível")
+	# Longe do perigo e com o inimigo ainda podendo avançar: guarda o movimento.
+	c = cena(mago, {"arma": "martelo"}, 7)
+	c.personagens[0].reserva = {"F": 0, "D": 0, "I": 0}
+	igual(IA.criar(0, 1).decidir(c).acao, "passar", "guarda movimento para depois")
+	# Ao alcance de um avanço: recua antes.
+	c = cena(mago, {"arma": "martelo"})
+	c.personagens[0].reserva = {"F": 0, "D": 0, "I": 0}
+	c.personagens[0].pos = Vector2i(4, 1)
+	c.personagens[1].pos = Vector2i(8, 1)
+	c.executar(IA.criar(0, 1).decidir(c))
+	var inimigo := c.personagens[1]
+	ok(not c.casas_movimento(inimigo).keys().any(func(casa: Vector2i) -> bool: return c.engaja_de(inimigo, casa)), "recua para fora do avanço")
+	ok(c.personagens[0].movimento_disponivel(1) > 0, "sem gastar mais movimento que o necessário")
+
+
+func teste_movimento_parcial() -> void:
+	var c := cena({}, {}, 5)
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(2, 0)})
+	c.executar({"acao": "passar"})
+	igual(c.personagens[0].movimento_disponivel(1), 2, "sobra movimento")
+	ok(c.executar({"acao": "mover", "p": 0, "casa": Vector2i(2, 3)}) != "", "não passa do limite")
+	igual(c.executar({"acao": "mover", "p": 0, "casa": Vector2i(2, 2)}), "", "usa o resto")
+
+
+func teste_condicoes() -> void:
+	var c := cena({"escudo": "escudo_metal"})
+	dar(c, 0, ["golpear_escudo"])
+	dar(c, 1, ["evasao"])
+	carta(c, 0, "golpear_escudo", {"casa": Vector2i(2, 0)})
+	c.executar({"acao": "passar"})
+	igual(c.personagens[1].vida, 27, "dano do escudo")
+	ok(c.personagens[1].com_condicao("atordoado", 1), "atordoado")
+	igual(c.prioridade, 0, "a vez do atordoado é pulada")
+	dar(c, 1, ["evasao", "vigor_forca"])
+	atacar(c)
+	ok(not c.em_janela(), "atordoado não responde")
+	igual(c.prioridade, 0, "quem atordoou age de novo")
+	c.prioridade = 1
+	ok(c.motivo_mover(c.personagens[1]) != "", "atordoado não se move")
+	ok(c.motivo_modo(c.personagens[1], 0) != "", "atordoado não ataca")
+	ok(c.motivo_carta(c.personagens[1], 1) != "", "atordoado não joga vigor")
+	c.prioridade = 0
+	c.executar({"acao": "passar"})
+	ok(c.em_escolha(), "passar encerra o turno")
+	c.personagens[1].reserva.D = 30
+	fim_de_turno(c)
+	igual([c.turno, c.personagens[1].com_condicao("atordoado", 2)], [2, false], "atordoamento acaba com o turno")
+	igual(c.prioridade, 1, "no turno seguinte volta a agir")
+	c = cena()
+	dar(c, 0, ["desequilibrar"])
+	carta(c, 0, "desequilibrar", {"casa": Vector2i(2, 0)})
+	ok(c.motivo_mover(c.personagens[1]) != "", "enraizado não se move")
+	c = cena()
+	dar(c, 0, ["desequilibrar"])
+	dar(c, 1, ["forca_de_vontade"])
+	carta(c, 0, "desequilibrar", {"casa": Vector2i(2, 0)})
+	carta(c, 1, "forca_de_vontade")
+	igual(c.motivo_mover(c.personagens[1]), "", "condição anulada")
+
+
+func fim_de_turno(c: Combate) -> void:
+	var antes := c.turno
+	while c.turno == antes and not c.acabou:
+		if c.em_descarte():
+			c.executar({"acao": "descartar", "cartas": []})
+		else:
+			c.executar({"acao": "escolher", "i": 0} if c.em_escolha() else {"acao": "passar"})
+
+
+func teste_fim_de_turno() -> void:
+	var c := cena()
+	c.executar({"acao": "passar"})
+	c.executar({"acao": "passar"})
+	ok(c.em_escolha(), "escolhe vigor passivo")
+	igual(c.quem_decide(), 0, "quem começou escolhe primeiro")
+	c.executar({"acao": "escolher", "i": 1})
+	c.executar({"acao": "escolher", "i": 0})
+	igual(c.personagens[0].reserva.D, 21, "vigor passivo e reserva acumulada")
+	igual(c.turno, 2, "novo turno")
+	igual(c.prioridade, 0, "quem tem mais Destreza começa")
+	c.personagens[1].reserva.D = 30
+	fim_de_turno(c)
+	igual(c.prioridade, 1, "a prioridade segue a Destreza acumulada")
+	var comecos := {}
+	for semente in 20:
+		c = Combate.new()
+		c.iniciar([PersonagensDB.MODELOS.soldado_3.merged({"time": 0}), PersonagensDB.MODELOS.mago_3.merged({"time": 1})], "arena", semente)
+		comecos[c.prioridade] = true
+	igual(comecos.size(), 2, "empate vai para sorteio")
+
+
+func teste_exposto() -> void:
+	var c := cena()
+	dar(c, 0, ["posicao_ofensiva"])
+	atacar(c, 0, 1)
+	carta(c, 0, "posicao_ofensiva")
+	igual(c.personagens[1].vida, 24, "3 x 2")
+	atacar(c, 1, 1)
+	igual(c.personagens[0].vida, 25, "exposto: 3 + 2")
+	fim_de_turno(c)
+	igual([c.personagens[0].soma("exposto", 2), c.personagens[0].soma("dobro_arma", 2)], [2, 0], "exposto dura até o fim do próximo turno; o dobro não")
+	c.prioridade = 0
+	dar(c, 0, ["posicao_ofensiva"])
+	atacar(c, 0, 1)
+	carta(c, 0, "posicao_ofensiva")
+	igual(c.personagens[0].soma("exposto", 2), 2, "usar de novo não soma")
+	fim_de_turno(c)
+	fim_de_turno(c)
+	igual(c.personagens[0].soma("exposto", c.turno), 0, "depois acaba")
+	c = cena()
+	dar(c, 0, ["posicao_ofensiva"])
+	dar(c, 1, ["contra_atacar"])
+	atacar(c, 0, 1)
+	carta(c, 0, "posicao_ofensiva")
+	carta(c, 1, "contra_atacar")
+	igual(c.personagens[0].vida, 26, "ataque de resposta não recebe o +2")
+
+
+func teste_descarte_antes_da_compra() -> void:
+	var c := cena()
+	dar(c, 0, ["evasao", "vigor_forca", "correr"])
+	c.personagens[0].baralho.assign(["aparar", "aparar", "aparar", "aparar", "aparar"])
+	c.executar({"acao": "passar"})
+	c.executar({"acao": "passar"})
+	c.executar({"acao": "escolher", "i": 1})
+	ok(c.em_descarte(), "pede o descarte após o vigor passivo")
+	ok(c.executar({"acao": "passar"}) != "", "não aceita passar")
+	ok(c.executar({"acao": "descartar", "cartas": [0, 0]}) != "", "recusa carta repetida")
+	ok(c.executar({"acao": "descartar", "cartas": [3]}) != "", "recusa posição inválida")
+	igual(c.executar({"acao": "descartar", "cartas": [0, 1]}), "", "descarta duas")
+	igual(c.personagens[0].reserva.F, 20, "descartar vigor não gera vigor")
+	c.executar({"acao": "escolher", "i": 0})
+	igual(c.turno, 2, "mão vazia não pede descarte")
+	igual(c.personagens[0].mao, ["correr", "aparar", "aparar", "aparar", "aparar"] as Array[String], "completa até 5")
+	igual(c.personagens[0].descarte, ["vigor_forca", "evasao"] as Array[String], "vão para o descarte")
+
+
+func teste_fadiga_sai_da_mao() -> void:
+	var c := cena()
+	dar(c, 0, ["fadiga"])
+	c.personagens[0].baralho.assign(["aparar", "aparar", "aparar", "aparar", "aparar"])
+	fim_de_turno(c)
+	igual(c.personagens[0].vida, 25, "causa o dano")
+	igual(c.personagens[0].mao.count("fadiga"), 0, "sai da mão")
+	igual(c.personagens[0].descarte.count("fadiga"), 2, "ela e mais uma no descarte")
+
+
+func teste_fadiga() -> void:
+	var c := cena()
+	dar(c, 0, ["fadiga"])
+	fim_de_turno(c)
+	igual(c.personagens[0].vida, 25, "fadiga tira 5")
+	igual(c.personagens[0].mao.count("fadiga") + c.personagens[0].baralho.count("fadiga"), 3, "cria outra e o reembaralho soma mais uma")
+	c = cena()
+	c.personagens[0].vida = 3
+	dar(c, 0, ["fadiga"])
+	fim_de_turno(c)
+	igual(c.personagens[0].vida, 1, "não mata")
+	c = cena()
+	dar(c, 0, ["fadiga"])
+	carta(c, 0, "fadiga")
+	ok(c.personagens[0].mao.is_empty() and c.personagens[0].descarte.is_empty(), "paga e remove do combate")
+
+
+func teste_magias() -> void:
+	var c := cena({}, {"armadura": "placas"}, 3)
+	dar(c, 0, ["dardo_de_mana", "foco_arcano", "sobrecarga"])
+	carta(c, 0, "foco_arcano")
+	c.executar({"acao": "passar"})
+	igual(carta(c, 0, "dardo_de_mana", {"casa": c.personagens[1].pos}), "", "dardo")
+	carta(c, 0, "sobrecarga")
+	igual(c.personagens[1].vida, 22, "3 x 2 + 2 e ignora armadura")
+	igual(c.personagens[0].vida, 27, "sobrecarga custa vida")
+	c = cena({}, {}, 3)
+	dar(c, 0, ["dardo_de_mana"])
+	dar(c, 1, ["contramagica"])
+	carta(c, 0, "dardo_de_mana", {"casa": c.personagens[1].pos})
+	igual(c.topo().get("janela", ""), "magia_declarada", "janela de magia")
+	carta(c, 1, "contramagica")
+	igual(c.personagens[1].vida, 30, "magia anulada")
+	igual(c.personagens[0].reserva.I, 18, "custo continua pago")
+	c = cena({}, {}, 2)
+	dar(c, 0, ["explosao_arcana"])
+	carta(c, 0, "explosao_arcana", {"casa": Vector2i(2, 0)})
+	igual([c.personagens[0].vida, c.personagens[1].vida], [26, 26], "área atinge todos")
+	c = cena({}, {}, 4)
+	dar(c, 0, ["lanca_arcana"])
+	carta(c, 0, "lanca_arcana", {"casa": Vector2i(2, 0), "x": 2})
+	igual(c.personagens[1].vida, 23, "linha acerta além da casa clicada")
+
+
+func teste_controle_do_mago() -> void:
+	var c := cena({}, {}, 1)
+	dar(c, 0, ["repulsao"])
+	dar(c, 1, ["golpe_oportuno"])
+	igual(carta(c, 0, "repulsao", {"casa": Vector2i(2, 0)}), "", "joga repulsão")
+	igual(c.personagens[1].pos, Vector2i(3, 0), "empurra 1 casa")
+	igual(c.prioridade, 1, "não abre Golpe Oportuno e passa a vez")
+	c = cena()
+	c.personagens[0].pos = Vector2i(1, 2)
+	c.personagens[1].pos = Vector2i(2, 2)
+	dar(c, 0, ["repulsao"])
+	carta(c, 0, "repulsao", {"casa": Vector2i(2, 2)})
+	igual(c.personagens[1].pos, Vector2i(2, 2), "obstáculo detém")
+	c = cena()
+	c.personagens[1].pos = Vector2i(2, 1)
+	dar(c, 0, ["repulsao"])
+	carta(c, 0, "repulsao", {"casa": Vector2i(2, 1)})
+	igual(c.personagens[1].pos, Vector2i(2, 1), "diagonal também é detida por obstáculo")
+	c = cena({}, {}, 4)
+	dar(c, 0, ["passos_pesados"])
+	carta(c, 0, "passos_pesados", {"casa": c.personagens[1].pos})
+	igual(c.personagens[1].movimento_disponivel(1), 1, "lentidão tira 2 de movimento")
+	igual(c.personagens[1].movimento_maximo(2), 1, "vale no próximo turno")
+	igual(c.personagens[1].movimento_maximo(3), 3, "e depois acaba")
+
+
+func teste_eventos_para_a_interface() -> void:
+	var c := cena({}, {}, 4)
+	var eventos: Array = []
+	c.ocorreu.connect(func(e: Dictionary) -> void: eventos.append(e))
+	var destino := Vector2i(3, 0)
+	c.executar({"acao": "mover", "p": 0, "casa": destino})
+	igual(eventos[0].t, "mover", "avisa o movimento")
+	igual(eventos[0].caminho, [Vector2i(2, 0), destino] as Array[Vector2i], "com o caminho casa a casa")
+	eventos.clear()
+	c = cena()
+	c.ocorreu.connect(func(e: Dictionary) -> void: eventos.append(e))
+	c.personagens[0].reserva.F = 9
+	c.executar({"acao": "atacar", "p": 0, "modo": 0, "x": 0, "casa": c.personagens[1].pos})
+	while c.em_janela():
+		c.executar({"acao": "passar"})
+	igual(eventos.map(func(e: Dictionary) -> String: return e.t), ["mira", "golpe", "dano"], "ataque: mira, golpe e dano, nesta ordem")
+	igual(eventos[2].vida, c.personagens[1].vida, "dano informa a vida que restou")
+
+
+func teste_repulsao_em_resposta() -> void:
+	var c := cena({}, {}, 3)
+	dar(c, 1, ["repulsao"])
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(3, 0)})
+	igual(c.topo().get("janela", ""), "engajado", "engajado pode responder antes do golpe")
+	igual(c.quem_decide(), 1, "quem decide é o engajado")
+	igual(carta(c, 1, "repulsao", {"casa": Vector2i(3, 0)}), "", "repele")
+	igual(c.personagens[0].pos, Vector2i(2, 0), "atacante recua 1 casa")
+	igual([c.em_engajar(), c.prioridade], [false, 1], "perde o ataque de engajar")
+	c = cena({}, {}, 3)
+	dar(c, 1, ["repulsao"])
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(3, 0)})
+	c.executar({"acao": "passar"})
+	ok(c.em_engajar(), "sem resposta, o ataque segue")
+
+
+func teste_barreira() -> void:
+	var c := cena({}, {}, 3)
+	dar(c, 0, ["dardo_de_mana"])
+	dar(c, 1, ["barreira_de_mana"])
+	carta(c, 0, "dardo_de_mana", {"casa": c.personagens[1].pos})
+	carta(c, 1, "barreira_de_mana")
+	igual(c.personagens[1].vida, 29, "barreira reduz dano mágico")
+
+
+func teste_truques_diversos() -> void:
+	var c := cena()
+	dar(c, 0, ["peso_do_corpo", "vigor_forca", "vigor_forca"])
+	ok(carta(c, 0, "peso_do_corpo", {"x": 2}) != "", "reação não é jogada sem um ataque")
+	atacar(c)
+	igual([c.topo().get("janela", ""), c.quem_decide()], ["ataque_escolhido", 0], "depois do ataque, pergunta ao atacante")
+	igual(carta(c, 0, "peso_do_corpo", {"x": 2}), "", "peso do corpo")
+	igual(c.personagens[0].reserva.F, 16, "descarte não gera vigor")
+	igual(c.personagens[1].vida, 22, "4 + 2X")
+	c = cena()
+	dar(c, 0, ["aumentar_eficiencia", "recuperar_folego"])
+	carta(c, 0, "aumentar_eficiencia")
+	igual(c.custo_carta(c.personagens[0], "recuperar_folego").F, 1, "desconto")
+	igual(c.custo_carta(c.personagens[0], "peso_do_corpo").F, 1, "custo não zera")
+
+
+func teste_explosao_de_vigor() -> void:
+	var c := cena({"arma": "martelo"}, {"arma": "adaga"})
+	c.personagens[0].reserva.F = 14
+	dar(c, 0, ["posicao_ofensiva", "explosao_de_vigor", "posicao_ofensiva"])
+	ok(carta(c, 0, "explosao_de_vigor") != "", "só depois de um ataque")
+	c.personagens[1].vida_max = 60
+	c.personagens[1].vida = 60
+	atacar(c)
+	carta(c, 0, "posicao_ofensiva")
+	igual([c.topo().get("janela", ""), c.personagens[1].vida], ["ataque_resolvido", 40], "depois do dano, pergunta")
+	igual(carta(c, 0, "explosao_de_vigor"), "", "joga a Explosão")
+	ok(c.em_golpe_extra(c.personagens[0]), "escolhe o segundo golpe")
+	igual(atacar(c), "", "ignora o limite por turno")
+	ok(carta(c, 0, "posicao_ofensiva") != "", "não pode ser dobrado")
+	while c.em_janela():
+		c.executar({"acao": "passar"})
+	igual([c.personagens[1].vida, c.personagens[0].reserva.F, c.prioridade, c.pilha.size()], [30, 0, 1, 0], "10 sem dobro, custo 6 + 2 + 2 + 4, e a vez passa")
+	# Desconto com mínimo de 1 e X; vale também se o primeiro golpe for esquivado.
+	c = cena()
+	c.personagens[0].reserva = {"F": 9, "D": 0, "I": 0}
+	dar(c, 0, ["explosao_de_vigor"])
+	dar(c, 1, ["evasao", "evasao"])
+	atacar(c)
+	carta(c, 1, "evasao")
+	igual([c.topo().get("janela", ""), c.personagens[1].vida], ["ataque_resolvido", 30], "vale após esquiva")
+	carta(c, 0, "explosao_de_vigor")
+	igual(c.custo_modo(c.personagens[0], 0).F, 1, "golpe de 3F sai por 1F")
+	ok(atacar(c, 0, 0, 4) != "", "X acima do vigor é recusado")
+	igual(atacar(c, 0, 0, 3), "", "o que sobra vai para X")
+	igual(c.quem_decide(), 1, "o alvo pode se defender do segundo golpe")
+	c.executar({"acao": "passar"})
+	igual([c.personagens[1].vida, c.personagens[0].reserva.F], [23, 0], "4 + 3")
+	# Sem vigor para o golpe, a carta nem é oferecida; desistir passa a vez.
+	c = cena({"arma": "martelo"})
+	c.personagens[0].reserva.F = 11
+	dar(c, 0, ["explosao_de_vigor"])
+	atacar(c)
+	igual([c.pilha.size(), c.prioridade], [0, 1], "falta 1F para carta e golpe")
+	c = cena({"arma": "martelo"})
+	c.personagens[0].reserva.F = 10
+	dar(c, 0, ["explosao_de_vigor", "vigor_forca"])
+	atacar(c)
+	ok(c.em_janela(), "conta o vigor da mão")
+	c.executar({"acao": "passar"})
+	igual([c.pilha.size(), c.prioridade], [0, 1], "recusar passa a vez")
+	c = cena({"arma": "arco_curto"}, {}, 3)
+	dar(c, 0, ["explosao_de_vigor"])
+	atacar(c)
+	ok(not c.em_janela(), "não vale para arco")
+	# A IA emenda o segundo golpe para vencer.
+	c = cena()
+	c.personagens[1].vida = 8
+	c.personagens[0].reserva = {"F": 6, "D": 0, "I": 0}
+	dar(c, 0, ["explosao_de_vigor"])
+	var ia := IA.criar(0, 1)
+	atacar(c)
+	while c.quem_decide() == 0 and not c.acabou and not c.pilha.is_empty():
+		igual(c.executar(ia.decidir(c)), "", "jogada da IA")
+	igual(c.personagens[1].vida, 0, "a IA usa a carta")
+
+
+func teste_cajado_e_bestas() -> void:
+	var c := cena({"arma": "cajado"}, {"armadura": "couro_reforcado"}, 3)
+	atacar(c)
+	igual([c.personagens[1].vida, c.personagens[0].reserva.I], [25, 16], "5 mágico ignora o couro e custa 4I")
+	c = cena({"arma": "cajado"}, {"armadura": "manto_runico"}, 3)
+	c.personagens[0].melhorias.append("foco_arcano")
+	dar(c, 0, ["sobrecarga"])
+	atacar(c)
+	ok(not c.em_janela(), "Sobrecarga não vale para o Cajado")
+	igual(c.personagens[1].vida, 27, "nem Foco Arcano; o manto reduz 2")
+	c = cena({"arma": "besta_pesada"}, {}, 3)
+	atacar(c)
+	igual([c.personagens[1].vida, c.personagens[0].reserva.D], [24, 16], "besta usa Destreza")
+	c = cena({"arma": "besta_leve"}, {}, 3)
+	c.personagens[0].reserva = {"F": 0, "D": 0, "I": 20}
+	ok(atacar(c) != "", "Inteligência não dispara a besta")
+
+
+func teste_forca_interior() -> void:
+	var c := cena()
+	dar(c, 0, ["forca_interior"])
+	igual(carta(c, 0, "forca_interior"), "", "concentra")
+	c.prioridade = 0
+	ok(atacar(c) != "", "não ataca neste turno")
+	fim_de_turno(c)
+	c.prioridade = 0
+	atacar(c)
+	igual(c.personagens[1].vida, 18, "4 + 8 no próximo turno")
+	c.prioridade = 0
+	atacar(c, 0, 1)
+	igual(c.personagens[1].vida, 15, "só o primeiro ataque")
+	c = cena()
+	atacar(c)
+	dar(c, 0, ["forca_interior"])
+	c.prioridade = 0
+	ok(carta(c, 0, "forca_interior") != "", "recusada depois de atacar")
+
+
+func teste_golpe_no_joelho() -> void:
+	var c := cena()
+	dar(c, 0, ["golpe_no_joelho"])
+	atacar(c)
+	igual(carta(c, 0, "golpe_no_joelho"), "", "reage ao próprio ataque")
+	igual([c.personagens[1].vida, c.personagens[1].com_condicao("enraizado", 2)], [24, true], "4 + 2 e enraíza")
+	c = cena()
+	dar(c, 0, ["golpe_no_joelho"])
+	dar(c, 1, ["evasao"])
+	atacar(c)
+	carta(c, 0, "golpe_no_joelho")
+	carta(c, 1, "evasao")
+	igual([c.personagens[1].vida, c.personagens[1].com_condicao("enraizado", 1)], [30, false], "esquivado não enraíza")
+
+
+func teste_investida() -> void:
+	var c := cena({}, {}, 4)
+	dar(c, 0, ["investida"])
+	c.personagens[0].reserva = {"F": 20, "D": 2, "I": 0}
+	ok(carta(c, 0, "investida", {"casa": Vector2i(4, 0), "x": 7}) != "", "no máximo 6F")
+	ok(carta(c, 0, "investida", {"casa": Vector2i(5, 0), "x": 0}) != "", "não para em casa ocupada")
+	igual(carta(c, 0, "investida", {"casa": Vector2i(4, 0), "x": 6}), "", "investe")
+	ok(c.em_investida(c.personagens[0]), "escolhe o golpe ao chegar")
+	ok(atacar(c, 0, 0, 1) != "", "o X da arma não vale")
+	igual(atacar(c), "", "golpeia")
+	igual([c.personagens[0].pos, c.personagens[1].vida, c.personagens[0].reserva.F, c.personagens[0].reserva.D, c.personagens[0].mov_gasto],
+		[Vector2i(4, 0), 17, 11, 0, 0], "4 da espada + 3 casas + 6F, pagando 6F + 3F")
+	c.prioridade = 0
+	ok(atacar(c) != "", "conta para o limite por turno")
+	# O X deixa reservado o custo do golpe.
+	c = cena({"arma": "martelo"}, {}, 4)
+	dar(c, 0, ["investida"])
+	c.personagens[0].reserva = {"F": 8, "D": 2, "I": 0}
+	ok(carta(c, 0, "investida", {"casa": Vector2i(4, 0), "x": 3}) != "", "8F: 6 do martelo e só 2 de X")
+	carta(c, 0, "investida", {"casa": Vector2i(4, 0), "x": 2})
+	atacar(c)
+	igual([c.personagens[1].vida, c.personagens[0].reserva.F], [15, 0], "10 + 3 + 2")
+	# Sem vigor para o golpe, só avança.
+	c = cena({"arma": "martelo"}, {}, 4)
+	dar(c, 0, ["investida"])
+	c.personagens[0].reserva = {"F": 5, "D": 2, "I": 0}
+	carta(c, 0, "investida", {"casa": Vector2i(4, 0), "x": 0})
+	igual([c.personagens[0].pos, c.personagens[1].vida, c.pilha.size(), c.prioridade], [Vector2i(4, 0), 30, 0, 1], "sem 6F o ataque se perde")
+	c = cena({}, {}, 4)
+	dar(c, 0, ["investida"])
+	carta(c, 0, "investida", {"casa": Vector2i(3, 0), "x": 2})
+	igual([c.personagens[0].pos, c.personagens[1].vida, c.personagens[0].reserva.F, c.personagens[0].reserva.D, c.prioridade],
+		[Vector2i(3, 0), 30, 18, 18, 1], "sem alcance: só avança e perde os custos")
+	c = cena({}, {}, 4)
+	c.personagens[0].condicoes.enraizado = 1
+	dar(c, 0, ["investida"])
+	ok(carta(c, 0, "investida", {"casa": Vector2i(4, 0), "x": 0}) != "", "enraizado não investe")
+
+
+func teste_emboscada() -> void:
+	# Entrar no alcance ativa; 8 ou mais atordoa e corta o movimento e o ataque.
+	var c := cena({}, {"arma": "martelo"}, 4)
+	dar(c, 0, ["evasao"])
+	dar(c, 1, ["emboscada"])
+	c.prioridade = 1
+	igual(carta(c, 1, "emboscada"), "", "arma a emboscada")
+	c.prioridade = 0
+	igual(c.executar({"acao": "mover", "p": 0, "casa": Vector2i(4, 0)}), "", "entra")
+	igual([c.personagens[0].vida, c.personagens[0].com_condicao("atordoado", 1), c.em_engajar()], [20, true, false], "10 sem resposta e atordoa")
+	igual(c.personagens[1].soma("emboscada", 1), 0, "vale uma vez")
+	# Menos de 8 não atordoa, e o inimigo ainda pode atacar.
+	c = cena({}, {}, 3)
+	dar(c, 1, ["emboscada"])
+	c.prioridade = 1
+	carta(c, 1, "emboscada")
+	c.prioridade = 0
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(3, 0)})
+	igual([c.personagens[0].vida, c.em_engajar()], [26, true], "4 de dano e o combate segue")
+	# Quem já estava ao lado só sofre no começo do próximo turno, com a Força Interior somada.
+	c = cena()
+	dar(c, 0, ["forca_interior", "emboscada"])
+	carta(c, 0, "forca_interior")
+	c.prioridade = 0
+	carta(c, 0, "emboscada")
+	igual(c.personagens[1].vida, 30, "já estava ao lado: ainda não")
+	fim_de_turno(c)
+	igual([c.turno, c.personagens[1].vida, c.personagens[1].com_condicao("atordoado", 2)], [2, 18, true], "começa o turno engajado: 4 + 8 e atordoa")
+	# Investida contra uma emboscada que atordoa perde o ataque.
+	c = cena({}, {"arma": "martelo"}, 4)
+	dar(c, 0, ["investida"])
+	dar(c, 1, ["emboscada"])
+	c.prioridade = 1
+	carta(c, 1, "emboscada")
+	c.prioridade = 0
+	carta(c, 0, "investida", {"casa": Vector2i(4, 0), "x": 3})
+	igual([c.personagens[0].vida, c.personagens[1].vida, c.personagens[0].pos], [20, 30, Vector2i(4, 0)], "Investida perdida")
+	# Expira no fim do turno seguinte.
+	c = cena({}, {}, 4)
+	dar(c, 1, ["emboscada"])
+	c.prioridade = 1
+	carta(c, 1, "emboscada")
+	fim_de_turno(c)
+	fim_de_turno(c)
+	igual(c.personagens[1].soma("emboscada", c.turno), 0, "expira")
+
+
+func teste_ritmo_de_batalha() -> void:
+	var c := cena()
+	c.personagens[0].melhorias.append("ritmo_de_batalha")
+	for n in 5:
+		c.personagens[0].baralho.append("vigor_forca")
+	atacar(c)
+	ok(c.em_escolha(), "oferece a compra")
+	igual(c.executar({"acao": "escolher", "i": 0}), "", "paga")
+	igual([c.personagens[0].mao.size(), c.personagens[0].reserva.I, c.prioridade], [1, 18, 1], "compra 1 por 2I")
+	c.prioridade = 0
+	atacar(c, 0, 1)
+	ok(not c.em_escolha(), "uma vez por turno")
+	c = cena()
+	c.personagens[0].melhorias.append("ritmo_de_batalha")
+	c.personagens[0].baralho.append("vigor_forca")
+	c.personagens[0].reserva.I = 1
+	atacar(c)
+	ok(not c.em_escolha(), "sem 2I não oferece")
+
+
+func teste_patada_de_urso() -> void:
+	var c := cena()
+	c.personagens[0].reserva = {"F": 12, "D": 5, "I": 0}
+	dar(c, 0, ["patada_de_urso"])
+	atacar(c)
+	igual(carta(c, 0, "patada_de_urso"), "", "reage ao próprio ataque")
+	igual([c.personagens[1].vida, c.personagens[0].reserva.F], [19, 7], "4 + 7 que sobraram de 12 - 3 - 2, sem gastar")
+	c.prioridade = 0
+	ok(c.pode_pagar(c.personagens[0], {"F": 7}), "neste turno ainda paga Força")
+	fim_de_turno(c)
+	c.prioridade = 0
+	ok(atacar(c).begins_with("Patada de Urso"), "no próximo turno não paga Força")
+	igual(c.pode_pagar(c.personagens[0], {"F": 1}, true), false, "nem com a mão")
+	igual(atacar(c, 0, 1), "", "mas o modo de Destreza funciona")
+	fim_de_turno(c)
+	c.prioridade = 0
+	igual(atacar(c), "", "depois volta ao normal")
+
+
+func teste_nocaute() -> void:
+	var c := cena({"arma": "martelo"})
+	dar(c, 0, ["nocaute"])
+	atacar(c)
+	igual(carta(c, 0, "nocaute"), "", "reage")
+	igual([c.personagens[1].vida, c.personagens[1].com_condicao("atordoado", 1), c.personagens[1].com_condicao("enraizado", 2)], [20, true, true], "10 de dano: atordoa e depois enraíza")
+	fim_de_turno(c)
+	igual([c.personagens[1].com_condicao("atordoado", 2), c.personagens[1].movimento_disponivel(2)], [false, 0], "no turno seguinte age, mas não se move")
+	fim_de_turno(c)
+	ok(c.personagens[1].movimento_disponivel(3) > 0, "depois se move")
+	c = cena({"arma": "martelo"}, {"armadura": "couro_reforcado"})
+	dar(c, 0, ["nocaute"])
+	atacar(c)
+	carta(c, 0, "nocaute")
+	igual(c.personagens[1].condicoes.size(), 0, "menos de 10 depois da armadura: nada")
+	c = cena({"arma": "martelo"})
+	dar(c, 0, ["nocaute"])
+	dar(c, 1, ["forca_de_vontade"])
+	atacar(c)
+	carta(c, 0, "nocaute")
+	carta(c, 1, "forca_de_vontade")
+	igual(c.personagens[1].condicoes.size(), 0, "Força de Vontade evita os dois")
+
+
+func teste_salto_do_tigre() -> void:
+	var c := cena({}, {}, 5)
+	dar(c, 0, ["salto_do_tigre"])
+	igual(carta(c, 0, "salto_do_tigre", {"casa": Vector2i(5, 0)}), "", "avança")
+	igual([c.personagens[0].pos, c.personagens[0].mov_gasto, c.personagens[1].com_condicao("enraizado", 2), c.em_engajar()], [Vector2i(5, 0), 0, true, true], "chega, enraíza e pode atacar")
+	igual(atacar(c), "", "ataca pagando o custo normal")
+	igual(c.personagens[1].vida, 26, "dano normal")
+	c = cena({}, {}, 5)
+	dar(c, 0, ["salto_do_tigre"])
+	carta(c, 0, "salto_do_tigre", {"casa": Vector2i(3, 0)})
+	igual([c.personagens[0].pos, c.personagens[1].condicoes.size(), c.pilha.size()], [Vector2i(3, 0), 0, 0], "longe do inimigo, só avança")
+	c = cena({}, {"arma": "martelo"}, 5)
+	dar(c, 0, ["salto_do_tigre"])
+	dar(c, 1, ["emboscada"])
+	c.prioridade = 1
+	carta(c, 1, "emboscada")
+	c.prioridade = 0
+	carta(c, 0, "salto_do_tigre", {"casa": Vector2i(5, 0)})
+	igual([c.personagens[0].vida, c.personagens[1].condicoes.size()], [20, 0], "atordoado na chegada não enraíza")
+
+
+func teste_devolver_golpe() -> void:
+	var c := cena({"arma": "martelo"}, {"armadura": "couro_reforcado"})
+	dar(c, 1, ["devolver_golpe"])
+	atacar(c)
+	igual(carta(c, 1, "devolver_golpe"), "", "devolve")
+	igual([c.personagens[0].vida, c.personagens[1].vida, c.personagens[1].reserva.F], [20, 30, 16], "10 de volta")
+	c = cena({"arma": "martelo", "armadura": "couro_reforcado"}, {})
+	dar(c, 1, ["devolver_golpe"])
+	atacar(c)
+	carta(c, 1, "devolver_golpe")
+	igual(c.personagens[0].vida, 22, "a armadura do atacante reduz")
+	c = cena({"arma": "arco_curto"}, {}, 3)
+	dar(c, 1, ["devolver_golpe"])
+	atacar(c)
+	ok(carta(c, 1, "devolver_golpe") != "", "não serve contra projétil")
+
+
+func teste_mestre_de_armas() -> void:
+	var c := cena({"arma": "martelo"})
+	var p := c.personagens[0]
+	igual(c.custo_modo(p, 0), {"F": 6}, "sem a melhoria")
+	p.melhorias.append("mestre_de_armas")
+	igual(c.custo_modo(p, 0), {"F": 3}, "martelo: 6 - 3")
+	for vez in 2:
+		c.prioridade = 0
+		igual(atacar(c), "", "golpe %d" % (vez + 1))
+	c.prioridade = 0
+	ok(atacar(c) != "", "o terceiro não")
+	igual([c.personagens[1].vida, p.reserva.F], [10, 14], "dois golpes por 6F")
+	c = cena()
+	c.personagens[0].melhorias.append("mestre_de_armas")
+	igual([c.custo_modo(c.personagens[0], 0, 2), c.custo_modo(c.personagens[0], 1)], [{"F": 3}, {"D": 3}], "espada: mínimo 1F + X, e a Destreza não muda")
+
+
+func teste_mago_nivel_4_e_5() -> void:
+	var c := cena({}, {}, 3)
+	dar(c, 0, ["tempestade_arcana"])
+	carta(c, 0, "tempestade_arcana", {"casa": c.personagens[1].pos + Vector2i(-1, 1)})
+	igual(c.personagens[1].vida, 23, "a área 3 x 3 alcança o canto")
+	c = cena({}, {}, 3)
+	c.personagens[1].reserva = {"F": 1, "D": 2, "I": 0}
+	dar(c, 0, ["drenar_vigor"])
+	carta(c, 0, "drenar_vigor", {"casa": c.personagens[1].pos})
+	igual([c.personagens[1].reserva, c.personagens[0].reserva.I], [{"F": 1, "D": 0, "I": 0}, 19], "drena só o que existe")
+	c = cena()
+	dar(c, 1, ["reflexo_arcano"])
+	atacar(c, 0, 0, 3)
+	igual(carta(c, 1, "reflexo_arcano"), "", "reflexo")
+	igual([c.personagens[1].vida, c.personagens[0].vida], [27, 27], "7 - 4, e devolve 3")
+	c = cena()
+	c.personagens[0].melhorias.append("mente_expandida")
+	for n in 20:
+		c.personagens[0].baralho.append("vigor_forca")
+	fim_de_turno(c)
+	igual(c.personagens[0].mao.size(), 6, "compra até 6")
+	for caso: Array in [["couro_reforcado", 21], ["placas_runicas", 26], ["", 21]]:
+		c = cena({}, {"armadura": caso[0]}, 3)
+		dar(c, 0, ["desintegrar"])
+		carta(c, 0, "desintegrar", {"casa": c.personagens[1].pos})
+		igual([c.personagens[1].vida, c.personagens[1].armadura], [caso[1], ""], "Desintegrar contra " + caso[0])
+	c = cena()
+	dar(c, 1, ["passo_etereo"])
+	atacar(c)
+	var destino := c.personagens[1].pos + Vector2i(2, 0)
+	igual(carta(c, 1, "passo_etereo", {"casa": destino}), "", "passo etéreo")
+	igual([c.personagens[1].vida, c.personagens[1].pos], [30, destino], "sem dano e em outra casa")
+	c = cena({"arma": "cajado"}, {}, 3)
+	c.personagens[0].melhorias.append("ascensao_arcana")
+	atacar(c)
+	igual(c.personagens[1].vida, 23, "Ascensão vale para o Cajado: 5 + 2")
+
+
+func teste_versoes_por_nivel() -> void:
+	igual(PersonagensDB.MODELOS.size(), PersonagensDB.ARQUETIPOS.size() * PersonagensDB.NIVEL_CRIACAO, "cada pronto tem uma versão por nível")
+	for id: String in PersonagensDB.ARQUETIPOS:
+		for nivel in range(1, PersonagensDB.NIVEL_CRIACAO + 1):
+			var config: Dictionary = PersonagensDB.MODELOS[PersonagensDB.id_modelo(id, nivel)]
+			igual(config.nivel, nivel, "nível de " + id)
+			ok(config.baralho.any(func(c: String) -> bool: return Cartas.obter(c).get("nivel", 0) == nivel), "%s %d usa habilidade do nível" % [id, nivel])
+
+
+func teste_personagem_novo() -> void:
+	for classe in PersonagensDB.CLASSES:
+		for nivel in range(1, PersonagensDB.NIVEL_CRIACAO + 1):
+			var config := PersonagensDB.inicial(classe, nivel)
+			var nome := "%s nível %d" % [classe, nivel]
+			igual(Personagem.avisos(config).size() + Personagem.validar(config).size(), 0, nome + " dentro das regras")
+			igual(config.baralho.size(), [10, 12, 15, 18, 20][nivel - 1], nome + ": tamanho")
+			igual(config.baralho.filter(func(id: String) -> bool: return Cartas.obter(id).has("grau")).size(), nivel, nome + ": melhorias")
+	BaralhosSalvos.caminho = "user://teste_baralhos.json"
+	var novo := PersonagensDB.inicial("mago", 2)
+	novo.nome = "Prova"
+	BaralhosSalvos.salvar(novo)
+	igual([BaralhosSalvos.todos().Prova.classe, BaralhosSalvos.todos().Prova.nivel], ["mago", 2], "guarda classe e nível")
+	ok(BaralhosSalvos.motivo_nome("Prova") != "", "nome repetido")
+	igual(BaralhosSalvos.motivo_nome("Prova", "Prova"), "", "mas pode manter o próprio")
+	ok(BaralhosSalvos.motivo_nome("Soldado Veterano") != "", "nome de personagem pronto")
+	ok(BaralhosSalvos.motivo_nome("") != "", "nome vazio")
+	igual(BaralhosSalvos.nome_livre("Prova"), "Prova 2", "sugere outro nome")
+	DirAccess.remove_absolute(BaralhosSalvos.caminho)
+
+
+func teste_aviso_de_nivel() -> void:
+	var cartas: Array = ["vigor_forca", "vigor_forca", "nocaute"]
+	igual(Personagem.avisos({"nivel": 3, "baralho": cartas}).size(), 1, "habilidade acima do nível gera aviso")
+	igual(Personagem.avisos({"nivel": 5, "baralho": cartas}).size(), 0, "no nível certo, não")
+	for id: String in PersonagensDB.MODELOS:
+		igual(Personagem.avisos(PersonagensDB.MODELOS[id]).size(), 0, "baralho pronto dentro das regras: " + id)
+
+
+func teste_alcance() -> void:
+	var c := cena({}, {"arma": "arco_curto"}, 4)
+	igual(c.inimigos_em(c.personagens[1], c.casas_arma(c.personagens[1])).size(), 1, "arco alcança 4")
+	c.personagens[0].pos = Vector2i(2, 2)
+	c.personagens[1].pos = Vector2i(4, 2)
+	ok(c.inimigos_em(c.personagens[1], c.casas_arma(c.personagens[1])).is_empty(), "obstáculo bloqueia o tiro")
+	c = cena()
+	c.personagens[1].pos = Vector2i(2, 1)
+	ok(atacar(c) != "", "espada não ataca na diagonal")
+
+
+func teste_limite_de_copias() -> void:
+	var base := ["vigor_forca", "vigor_forca", "vigor_forca", "vigor_forca", "vigor_forca", "vigor_forca"]
+	igual(Personagem.excessos(base + ["combo", "correr", "correr", "correr"]).size(), 0, "1 habilidade e 3 truques iguais")
+	igual(Personagem.excessos(base + ["combo", "combo"]).size(), 1, "habilidade repetida")
+	igual(Personagem.excessos(base + ["correr", "correr", "correr", "correr"]).size(), 1, "4 truques iguais")
+	ok(not Personagem.validar({"baralho": base + ["combo", "combo"]}).is_empty(), "excesso impede a partida")
+
+
+func teste_mover_apos_carta() -> void:
+	var c := cena({}, {}, 7)
+	dar(c, 0, ["correr", "correr", "vigor_forca"])
+	igual(carta(c, 0, "correr"), "", "joga Correr")
+	igual([c.em_deslocar(), c.quem_decide()], [true, 0], "pode se mover em seguida")
+	ok(carta(c, 0, "correr") != "", "antes de outra carta, decide o movimento")
+	ok(atacar(c) != "", "não ataca no lugar do movimento")
+	igual(c.executar({"acao": "mover", "p": 0, "casa": Vector2i(5, 0)}), "", "move 5 na mesma jogada")
+	igual([c.personagens[0].pos, c.pilha.size(), c.prioridade], [Vector2i(5, 0), 0, 1], "depois a prioridade passa")
+	c = cena({}, {}, 7)
+	dar(c, 0, ["correr"])
+	carta(c, 0, "correr")
+	c.executar({"acao": "passar"})
+	igual([c.prioridade, c.passes, c.personagens[0].movimento_disponivel(1)], [1, 0, 5], "desistir guarda o movimento")
+	c = cena({}, {}, 5)
+	dar(c, 0, ["correr"])
+	carta(c, 0, "correr")
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(5, 0)})
+	ok(c.em_engajar(), "o movimento da carta também engaja")
+	c = cena({}, {}, 7)
+	dar(c, 0, ["correr"])
+	c.personagens[0].condicoes.enraizado = 1
+	carta(c, 0, "correr")
+	igual([c.pilha.size(), c.prioridade], [0, 1], "enraizado não ganha o movimento")
+
+
+func teste_vigor_melhorado() -> void:
+	var c := cena()
+	c.personagens[0].reserva = {"F": 0, "D": 0, "I": 0}
+	dar(c, 0, ["vigor_soldado_3_misto", "vigor_soldado_2_destreza"])
+	ok(c.pode_pagar(c.personagens[0], {"F": 5, "D": 2, "I": 2}, true), "a mão conta os dois tipos")
+	igual(carta(c, 0, "vigor_soldado_3_misto"), "", "joga a melhorada")
+	igual(c.personagens[0].reserva, {"F": 3, "D": 0, "I": 2}, "gera dois tipos")
+	igual(c.prioridade, 0, "não passa a prioridade")
+	var totais := {1: 3, 2: 4, 3: 5}
+	for id: String in VigorDB.CARTAS:
+		var dados: Dictionary = VigorDB.CARTAS[id]
+		if dados.has("grau"):
+			igual(dados.gera.values().reduce(func(a: int, b: int) -> int: return a + b), totais[dados.grau], id)
+	igual([VigorDB.espacos(1, 1), VigorDB.espacos(1, 5), VigorDB.espacos(2, 3), VigorDB.espacos(3, 4), VigorDB.espacos(3, 9)], [1, 2, 1, 0, 1], "espaços por nível")
+	var cartas := ["vigor_soldado_1_puro", "vigor_soldado_1_puro", "vigor_forca", "vigor_forca"]
+	igual(Personagem.avisos({"nivel": 2, "baralho": cartas}).size(), 0, "nível 2 leva duas")
+	igual(Personagem.avisos({"nivel": 1, "baralho": cartas}).size(), 1, "nível 1 leva uma")
+	igual(Estatisticas.calcular(cartas).pontos_por_mao, 10.0, "vigor gerado por mão")
+
+
+func teste_minimo_de_vigor() -> void:
+	var baralho := ["vigor_forca", "vigor_forca", "combo", "combo", "combo"]
+	igual(Personagem.avisos({"nivel": 3, "baralho": baralho}).size(), 0, "2 de 5 cumpre os 40%")
+	igual(Personagem.avisos({"nivel": 3, "baralho": baralho + ["combo"]}).size(), 1, "2 de 6 não cumpre")
+
+
+func teste_clone() -> void:
+	var c := cena({}, {"escudo": "escudo_metal"})
+	dar(c, 0, ["transpassar", "evasao"])
+	dar(c, 1, ["evasao"])
+	atacar(c)
+	var copia := c.clonar(1, 7)
+	ok(copia.personagens[0].mao.is_empty(), "não revela a mão do adversário")
+	igual(copia.personagens[1].mao.size(), 1, "mantém a própria mão")
+	igual(carta(copia, 1, "evasao"), "", "responde na cópia")
+	igual([copia.pilha.size(), copia.prioridade, copia.personagens[1].vida], [0, 1, 30], "ataque anulado na cópia")
+	ok(c.em_janela() and c.personagens[1].mao.size() == 1, "original intacto")
+
+
+func teste_ia_decisoes() -> void:
+	var c := cena({"nome": "A"}, {})
+	c.personagens[1].vida = 4
+	igual(IA.criar(0, 1).decidir(c).acao, "atacar", "finaliza o inimigo")
+	c = cena({}, {}, 5)
+	var movimento := IA.criar(0, 1).decidir(c)
+	igual(movimento.acao, "mover", "corpo a corpo se aproxima")
+	c = cena({"arma": "martelo"}, {})
+	dar(c, 1, ["evasao"])
+	atacar(c)
+	igual(IA.criar(1, 1).decidir(c).acao, "carta", "esquiva de golpe pesado")
+	c = cena()
+	dar(c, 0, ["fadiga"])
+	c.personagens[1].pos = Vector2i(9, 9)
+	c.personagens[0].mov_gasto = 3
+	igual(IA.criar(0, 1).decidir(c).acao, "carta", "paga a Fadiga")
+
+
+## Primeiro 8 partidas fixas contra jogadas aleatórias; depois, baralhos-base entre si
+## até completar 12 segundos.
+func partidas_ia(parte: int) -> void:
+	var modelos := PersonagensDB.ARQUETIPOS.keys()
+	var inicio := Time.get_ticks_msec()
+	var contra_acaso := [0, 0]
+	var placar := {}
+	var turnos := 0
+	var jogos := 0
+	var pior := 0
+	var decisoes := 0
+	var tempo_ia := 0
+	var n := parte
+	while jogos < 8 or Time.get_ticks_msec() - inicio < 12000:
+		var acaso := jogos < 8
+		var a: Dictionary = PersonagensDB.MODELOS[PersonagensDB.id_modelo(modelos[n % modelos.size()], 1 + n % 5)].duplicate(true)
+		var b: Dictionary = PersonagensDB.MODELOS[PersonagensDB.id_modelo(modelos[(n / modelos.size() + n) % modelos.size()], 1 + n % 5)].duplicate(true)
+		a.time = 0
+		b.time = 1
+		var c := Combate.new()
+		c.iniciar([a, b], "arena", n)
+		var jogadores := [IA.criar(0, n), IA.criar(1, n + 1000)]
+		var sorteio := RandomNumberGenerator.new()
+		sorteio.seed = n
+		for passo in 3000:
+			if c.acabou or c.turno > 80:
+				break
+			var comando := {}
+			if acaso and c.quem_decide() == 1:
+				var lista := c.comandos_possiveis()
+				comando = lista[sorteio.randi_range(0, lista.size() - 1)]
+			else:
+				var t0 := Time.get_ticks_msec()
+				comando = jogadores[c.quem_decide()].decidir(c)
+				var gasto := Time.get_ticks_msec() - t0
+				pior = maxi(pior, gasto)
+				tempo_ia += gasto
+				decisoes += 1
+			var erro := c.executar(comando)
+			if erro != "":
+				ok(false, "IA escolheu jogada inválida: %s %s" % [comando, erro])
+				return
+		if acaso:
+			contra_acaso[0] += int(c.vencedor == 0)
+			contra_acaso[1] += 1
+			if c.vencedor != 0:
+				print("Não venceu o acaso: %s x %s, semente %d, turno %d, vencedor %d, vida %d x %d" % [a.nome, b.nome, n, c.turno, c.vencedor, c.personagens[0].vida, c.personagens[1].vida])
+		else:
+			turnos += c.turno
+			if a.classe != b.classe:
+				var confronto: Array = placar.get_or_add("~ Mago contra Soldado", [0, 0])
+				confronto[0] += int(c.vencedor >= 0 and c.vencedor < 2 and [a, b][c.vencedor].classe == "mago")
+				confronto[1] += 1
+			for lado: Array in [[a, 0], [b, 1]]:
+				if a.nome != b.nome:
+					var linha: Array = placar.get_or_add(lado[0].nome, [0, 0])
+					linha[0] += int(c.vencedor == lado[1])
+					linha[1] += 1
+		jogos += 1
+		n += 6
+	print("IA contra acaso: %d de %d. Entre baralhos: %d partidas, %.1f turnos em média" % [contra_acaso[0], contra_acaso[1], jogos - contra_acaso[1], float(turnos) / maxi(1, jogos - contra_acaso[1])])
+	print("Decisão da IA: média %d ms, pior %d ms" % [tempo_ia / maxi(1, decisoes), pior])
+	print("PLACAR ", JSON.stringify(placar))
+	ok(contra_acaso[0] >= 6, "IA vence o acaso")
+
+
+## Partidas inteiras com jogadas aleatórias válidas, em todos os confrontos.
+func partidas_aleatorias(lote: int) -> void:
+	var terminadas := 0
+	var turnos := 0
+	var modelos := PersonagensDB.ARQUETIPOS.keys()
+	for n in range(lote * 40, lote * 40 + 40):
+		var a: Dictionary = PersonagensDB.MODELOS[PersonagensDB.id_modelo(modelos[n % modelos.size()], 1 + n % 5)].duplicate(true)
+		var b: Dictionary = PersonagensDB.MODELOS[PersonagensDB.id_modelo(modelos[(n * 5 + 3) % modelos.size()], 1 + n % 5)].duplicate(true)
+		a.time = 0
+		b.time = 1
+		# Metade das partidas usa todas as cartas, para exercitar cada efeito.
+		if n >= 80:
+			a.baralho = TruquesDB.CARTAS.keys() + HabilidadesDB.CARTAS.keys() + a.baralho
+			b.baralho = TruquesDB.CARTAS.keys() + HabilidadesDB.CARTAS.keys() + b.baralho
+		var c := Combate.new()
+		c.iniciar([a, b], "arena", n)
+		var sorteio := RandomNumberGenerator.new()
+		sorteio.seed = n
+		var tamanhos: Array[int] = [a.baralho.size(), b.baralho.size()]
+		for passo in 4000:
+			if c.acabou:
+				break
+			var comandos := c.comandos_possiveis()
+			var outros := comandos.filter(func(x: Dictionary) -> bool: return not x.acao in ["mover", "passar"])
+			if not outros.is_empty() and sorteio.randf() < 0.7:
+				comandos.assign(outros)
+			var comando: Dictionary = comandos[sorteio.randi_range(0, comandos.size() - 1)]
+			var erro := c.executar(comando)
+			if erro != "":
+				ok(false, "comando listado foi recusado: %s %s" % [comando, erro])
+				return
+			for p in c.personagens:
+				var cartas := p.mao + p.baralho + p.descarte + p.melhorias
+				for t in c.pilha:
+					if t.t == "carta" and t.p == p and Cartas.obter(t.id).subtipo == "melhoria":
+						cartas.append(t.id)
+				if cartas.size() - cartas.count("fadiga") != tamanhos[p.indice]:
+					ok(false, "carta perdida ou duplicada após %s" % comando)
+					return
+				if p.reserva.values().min() < 0 or p.vida > p.vida_max or not c.mapa.livre(p.pos):
+					ok(false, "estado inválido após %s" % comando)
+					return
+		terminadas += int(c.acabou)
+		turnos += c.turno
+	print("Partidas aleatórias: %d de 40 terminaram, média de %.1f turnos" % [terminadas, turnos / 40.0])
+	ok(terminadas > 34, "partidas aleatórias terminam")

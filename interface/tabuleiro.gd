@@ -1,0 +1,544 @@
+class_name Tabuleiro
+extends Control
+## Campo de batalha 3D: mostra o mapa e os bonecos, anima o que o motor informa e avisa os cliques.
+## Não decide regras.
+
+signal casa_clicada(casa: Vector2i)
+signal casa_apontada(casa: Vector2i)
+
+const FORA := Vector2i(-1, -1)
+const BRILHO_CASA := "shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled;
+uniform vec4 cor : source_color;
+void fragment() {
+	vec2 d = abs(UV - 0.5) * 2.0;
+	float b = max(d.x, d.y);
+	ALBEDO = cor.rgb;
+	ALPHA = cor.a * (0.3 + 0.7 * smoothstep(0.78, 0.9, b)) * (0.85 + 0.15 * sin(TIME * 4.0)) * step(b, 0.96);
+}"
+
+## Multiplica a velocidade das animações.
+static var velocidade := 1.0
+
+var mapa: Mapa
+var destaques: Array[Vector2i] = []
+var area: Array[Vector2i] = []
+var cor_destaque := Color("3f7dff")
+var ativo: Personagem
+var apontada := FORA
+## Ao escolher alvo, apontar para o corpo do boneco vale como apontar para a casa dela.
+var prefere_pecas := false
+
+var _mundo := Node3D.new()
+var _camera := Camera3D.new()
+var _efeitos := Efeitos.new()
+var _pecas: Array[Boneco] = []
+var _marcas := {}
+var _cores := {}
+var _cursor: MeshInstance3D
+var _anel: MeshInstance3D
+var _area_pendente := {}
+## Última carta jogada, para escolher o gesto do golpe.
+var _carta := ""
+var _vitrine := false
+var _tempo := 0.0
+
+var _giro := 0.0
+var _inclinacao := 0.78
+var _distancia := 19.4
+var _tremor := 0.0
+
+
+func _init() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_mundo)
+	_mundo.add_child(_camera)
+	_mundo.add_child(_efeitos)
+	mouse_exited.connect(func() -> void: _apontar(FORA))
+
+
+## classes: "soldado" ou "mago" de cada personagem.
+func preparar(novo_mapa: Mapa, personagens: Array[Personagem], classes: Array) -> void:
+	mapa = novo_mapa
+	_criar_ambiente()
+	_criar_casas()
+	for i in personagens.size():
+		_criar_boneco(personagens[i], classes[i])
+		_retratar(_pecas[i])
+	_mover_camera()
+
+
+## Cenário do menu: dois combatentes frente a frente, com a câmera baixa e girando devagar.
+func preparar_vitrine() -> void:
+	_vitrine = true
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var livre := Mapa.carregar("arena")
+	livre.obstaculos.clear()
+	preparar(livre, [], [])
+
+
+func mostrar_na_vitrine(configs: Array) -> void:
+	for peca in _pecas:
+		peca.queue_free()
+	_pecas.clear()
+	for time in 2:
+		var p := Personagem.criar(configs[time])
+		p.time = time
+		p.pos = Vector2i(4 + 2 * time, 5)
+		_criar_boneco(p, configs[time].get("classe", "soldado"))
+
+
+# --- Construção ---
+
+func _criar_ambiente() -> void:
+	var ceu := ProceduralSkyMaterial.new()
+	ceu.sky_top_color = Color("4a6a94")
+	ceu.sky_horizon_color = Color("e2b98a")
+	ceu.ground_horizon_color = Color("b08a68")
+	ceu.ground_bottom_color = Color("3a3026")
+	ceu.sky_curve = 0.12
+	ceu.sun_angle_max = 25
+	var ambiente := Environment.new()
+	ambiente.background_mode = Environment.BG_SKY
+	ambiente.sky = Sky.new()
+	ambiente.sky.sky_material = ceu
+	ambiente.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	ambiente.ambient_light_color = Color("93a3c8")
+	ambiente.ambient_light_energy = 0.36
+	ambiente.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	ambiente.glow_enabled = true
+	ambiente.glow_intensity = 0.45
+	ambiente.glow_hdr_threshold = 1.05
+	ambiente.fog_enabled = true
+	ambiente.fog_light_color = Color("c9a988")
+	ambiente.fog_density = 0.006
+	ambiente.fog_sky_affect = 0.0
+	ambiente.adjustment_enabled = true
+	ambiente.adjustment_contrast = 1.1
+	ambiente.adjustment_saturation = 0.95
+	_camera.environment = ambiente
+	_camera.fov = 35
+	_camera.current = true
+	var sol := DirectionalLight3D.new()
+	sol.rotation = Vector3(-0.8, 0.75, 0)
+	sol.light_color = Color("ffdcae")
+	sol.light_energy = 0.95
+	sol.shadow_enabled = true
+	sol.shadow_blur = 1.3
+	sol.directional_shadow_max_distance = 42
+	_mundo.add_child(sol)
+	var poeira := Cenario.particulas(Color(1, 0.9, 0.7, 0.0), Color(1, 0.88, 0.65, 0.4), 60, 12.0, 0.1, 0.06, 1.0)
+	poeira.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	poeira.emission_box_extents = Vector3(9, 1.8, 7)
+	poeira.position.y = 2
+	poeira.gravity = Vector3(0.03, 0.01, 0)
+	_mundo.add_child(poeira)
+
+
+func _criar_casas() -> void:
+	_mundo.add_child(Cenario.criar(mapa, ponto))
+	var plano := PlaneMesh.new()
+	plano.size = Vector2.ONE
+	for y in mapa.tamanho.y:
+		for x in mapa.tamanho.x:
+			var casa := Vector2i(x, y)
+			var marca := Modelos.malha(_mundo, plano, null, ponto(casa) + Vector3.UP * 0.018)
+			marca.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			marca.visible = false
+			_marcas[casa] = marca
+	_cursor = Modelos.malha(_mundo, plano, _cor_casa(Color(1, 1, 1, 0.55)))
+	_cursor.visible = false
+	_cursor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_anel = Modelos.malha(_mundo, Modelos.toro(0.42, 0.47), Modelos.brilho(Estilo.DESTAQUE, 1.3))
+	_anel.visible = false
+	_anel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _criar_boneco(p: Personagem, classe: String) -> void:
+	var boneco := Boneco.criar(p, classe)
+	boneco.position = ponto(p.pos)
+	boneco.rotation.y = 0.0 if p.time == 0 else PI
+	_mundo.add_child(boneco)
+	_pecas.append(boneco)
+	if not _vitrine:
+		var base := Modelos.malha(boneco, Modelos.toro(0.34, 0.39), Modelos.brilho(Estilo.TIMES[p.time], 0.6), Vector3.UP * 0.02, Vector3.ZERO, Vector3(1, 0.4, 1))
+		base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Fotografa um boneco igual, em um mundo à parte, para o painel do personagem.
+func _retratar(boneco: Boneco) -> void:
+	var estudio := estudio_de(boneco.p, boneco.classe, Vector2i(160, 192), Vector3(0, 1.12 if boneco.classe == "mago" else 1.05, 0), 1.0)
+	add_child(estudio)
+	boneco.retrato = estudio.get_texture()
+
+
+## Estúdio com um boneco só, iluminado, que tira uma única foto ao entrar na cena.
+static func estudio_de(p: Personagem, classe: String, tamanho: Vector2i, alvo: Vector3, distancia: float) -> SubViewport:
+	var estudio := SubViewport.new()
+	estudio.size = tamanho
+	estudio.own_world_3d = true
+	estudio.transparent_bg = true
+	estudio.msaa_3d = Viewport.MSAA_4X
+	estudio.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var modelo := Boneco.criar(p, classe)
+	estudio.add_child(modelo)
+	modelo.set_process(false)
+	var lado := 1.0 if p.time == 0 else -1.0
+	var camera := Camera3D.new()
+	estudio.add_child(camera)
+	camera.fov = 22
+	camera.look_at_from_position(alvo + Vector3(2.3, 0.3, 1.25 * lado) * distancia, alvo)
+	var ambiente := Environment.new()
+	ambiente.background_mode = Environment.BG_COLOR
+	ambiente.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	ambiente.ambient_light_color = Color("c4bcd0")
+	ambiente.ambient_light_energy = 0.7
+	camera.environment = ambiente
+	var luz := DirectionalLight3D.new()
+	luz.light_color = Color("ffe6c4")
+	luz.light_energy = 1.2
+	estudio.add_child(luz)
+	luz.look_at_from_position(Vector3(2, 2.5, 2.2 * lado), Vector3.ZERO)
+	return estudio
+
+
+func _cor_casa(cor: Color) -> ShaderMaterial:
+	if not _cores.has(cor):
+		var shader := Shader.new()
+		shader.code = BRILHO_CASA
+		var m := ShaderMaterial.new()
+		m.shader = shader
+		m.set_shader_parameter("cor", cor)
+		_cores[cor] = m
+	return _cores[cor]
+
+
+# --- Posições e câmera ---
+
+func ponto(casa: Vector2i) -> Vector3:
+	return Vector3(casa.x - (mapa.tamanho.x - 1) / 2.0, 0, casa.y - (mapa.tamanho.y - 1) / 2.0)
+
+
+func peca_de(p: Personagem) -> Boneco:
+	for peca in _pecas:
+		if peca.p == p:
+			return peca
+	return null
+
+
+func na_tela(posicao: Vector3) -> Vector2:
+	return _camera.unproject_position(posicao)
+
+
+func centro_da_casa(casa: Vector2i) -> Vector2:
+	return na_tela(ponto(casa))
+
+
+func casa_em(lugar: Vector2) -> Vector2i:
+	if prefere_pecas:
+		for peca in _pecas:
+			var pe := na_tela(peca.global_position)
+			var topo := na_tela(peca.topo())
+			var largura := (pe.y - topo.y) * 0.3
+			if not peca.caida and Rect2(pe.x - largura, topo.y, largura * 2, pe.y - topo.y + 8).has_point(lugar):
+				return peca.p.pos
+	var origem := _camera.project_ray_origin(lugar)
+	var direcao := _camera.project_ray_normal(lugar)
+	if direcao.y > -0.01:
+		return FORA
+	var chao := origem - direcao * (origem.y / direcao.y)
+	var casa := Vector2i((Vector2(chao.x, chao.z) + Vector2(mapa.tamanho) / 2).floor())
+	return casa if mapa.dentro(casa) else FORA
+
+
+func _mover_camera() -> void:
+	var altura := 0.0
+	if _vitrine:
+		_giro = 0.35 * sin(_tempo * 0.12)
+		_inclinacao = 0.24
+		_distancia = 6.2
+		altura = 0.55
+	var frente := Vector3(sin(_giro) * cos(_inclinacao), sin(_inclinacao), cos(_giro) * cos(_inclinacao))
+	var alvo := Vector3(0.5, altura, 0.5) if _vitrine else Vector3.ZERO
+	_camera.position = alvo + frente * _distancia
+	_camera.look_at(alvo)
+	# Sobe o tabuleiro na tela, para a mão de cartas caber embaixo.
+	_camera.v_offset = -_distancia * (0.0 if _vitrine else 0.082)
+	_camera.h_offset = 0.0
+	if _tremor > 0.001:
+		_camera.h_offset += randf_range(-1, 1) * _tremor
+		_camera.v_offset += randf_range(-1, 1) * _tremor
+
+
+func _process(delta: float) -> void:
+	if mapa == null:
+		return
+	_tempo += delta
+	_tremor = lerpf(_tremor, 0.0, minf(1.0, delta * 9 * velocidade))
+	_mover_camera()
+	var peca := peca_de(ativo) if ativo != null else null
+	_anel.visible = peca != null and not peca.caida
+	if _anel.visible:
+		_anel.position = peca.position + Vector3.UP * 0.03
+		_anel.scale = Vector3.ONE * (1.0 + 0.04 * sin(_tempo * 4))
+	queue_redraw()
+
+
+# --- Entrada ---
+
+func _apontar(casa: Vector2i) -> void:
+	if casa == apontada or mapa == null:
+		return
+	apontada = casa
+	_cursor.visible = casa != FORA and not mapa.obstaculos.has(casa)
+	if casa != FORA:
+		_cursor.position = ponto(casa) + Vector3.UP * 0.016
+	casa_apontada.emit(casa)
+
+
+## Usado também enquanto uma carta é arrastada sobre o tabuleiro.
+func apontar_em(lugar: Vector2) -> void:
+	_apontar(casa_em(lugar))
+
+
+func _gui_input(e: InputEvent) -> void:
+	if mapa == null:
+		return
+	if e is InputEventMouseMotion:
+		if e.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+			_giro = clampf(_giro - e.relative.x * 0.005, -0.9, 0.9)
+			_inclinacao = clampf(_inclinacao + e.relative.y * 0.004, 0.6, 1.35)
+		_apontar(casa_em(e.position))
+	elif e is InputEventMouseButton and e.pressed:
+		match e.button_index:
+			MOUSE_BUTTON_LEFT:
+				var casa := casa_em(e.position)
+				if casa != FORA:
+					casa_clicada.emit(casa)
+			MOUSE_BUTTON_WHEEL_UP: _distancia = maxf(11.0, _distancia - 0.8)
+			MOUSE_BUTTON_WHEEL_DOWN: _distancia = minf(24.0, _distancia + 0.8)
+
+
+# --- Estado mostrado ---
+
+func atualizar_marcas() -> void:
+	for casa: Vector2i in _marcas:
+		var marca: MeshInstance3D = _marcas[casa]
+		marca.visible = casa in destaques or casa in area
+		if marca.visible:
+			marca.material_override = _cor_casa(Color(Estilo.DESTAQUE, 0.95) if casa in area else Color(cor_destaque, 0.95))
+
+
+## Corrige qualquer diferença entre a animação e o estado do motor.
+func sincronizar(turno: int) -> void:
+	for peca in _pecas:
+		if peca.caida:
+			continue
+		peca.position = ponto(peca.p.pos)
+		peca.vida = peca.p.vida
+		peca.mostrar_condicoes(peca.p.condicoes.keys().filter(func(c: String) -> bool: return peca.p.com_condicao(c, turno)))
+
+
+func _draw() -> void:
+	if _vitrine or mapa == null:
+		return
+	for peca in _pecas:
+		if peca.caida:
+			continue
+		var centro := na_tela(peca.topo()) - Vector2(0, 16)
+		var barra := Rect2(centro - Vector2(31, 4), Vector2(62, 8))
+		draw_rect(barra.grow(2), Color(0, 0, 0, 0.75))
+		draw_rect(Rect2(barra.position, Vector2(barra.size.x * peca.vida / peca.p.vida_max, barra.size.y)), Estilo.cor_vida(peca.vida / peca.p.vida_max))
+		draw_rect(barra.grow(2), Estilo.TIMES[peca.p.time], false, 1.5)
+
+
+func texto(posicao: Vector3, conteudo: String, cor: Color, tamanho := 24) -> void:
+	var l := Estilo.rotulo(conteudo, tamanho, cor)
+	l.add_theme_constant_override("outline_size", 8)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	l.add_theme_font_override("font", Estilo.fonte_titulo())
+	add_child(l)
+	l.reset_size()
+	l.pivot_offset = l.size / 2
+	l.position = na_tela(posicao) - l.size / 2 - Vector2(0, 30)
+	l.scale = Vector2.ONE * 0.4
+	var t := l.create_tween().set_speed_scale(velocidade)
+	t.tween_property(l, "scale", Vector2.ONE * 1.15, 0.12).set_ease(Tween.EASE_OUT)
+	t.tween_property(l, "scale", Vector2.ONE, 0.1)
+	t.tween_property(l, "position:y", l.position.y - 34, 0.75).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(l, "modulate:a", 0.0, 0.35).set_delay(0.4)
+	t.tween_callback(l.queue_free)
+
+
+# --- Animações ---
+
+func _pausa(tempo: float) -> void:
+	var t := create_tween().set_speed_scale(velocidade)
+	t.tween_interval(tempo)
+	await t.finished
+
+
+## Anima um evento do motor e termina quando o próximo já pode começar.
+func tocar(e: Dictionary) -> void:
+	var peca := peca_de(e.p)
+	var pos := peca.position
+	match e.t:
+		"mover":
+			for i in e.caminho.size():
+				Som.tocar("passo_%d" % randi_range(1, 3), 0.1)
+				await peca.andar(ponto(e.caminho[i]), i == e.caminho.size() - 1)
+				_efeitos.faiscas(ponto(e.caminho[i]) + Vector3.UP * 0.05, Color("a08560"), 6, 1.2, false, 0.35)
+		"carta":
+			var carta := Cartas.obter(e.id)
+			_carta = e.id
+			var ataca: bool = carta.get("efeitos", []).any(func(f: Dictionary) -> bool: return f.tipo in ["ataque", "investida", "devolver"])
+			if not ataca:
+				Som.tocar({"melhoria": "melhoria", "defesa": "escudo", "movimento": "esquiva", "esquiva": "esquiva"}.get(carta.subtipo, "conjurar"))
+				peca.gesto(carta.subtipo == "melhoria" or peca.classe == "mago")
+				_efeitos.aura(pos, carta.subtipo)
+				await _pausa(0.3)
+		"mira":
+			peca.olhar(peca_de(e.alvo).position)
+			_efeitos.onda(peca_de(e.alvo).position, Color("ff5a4a"), 0.75, 0.4)
+			await _pausa(0.2)
+		"area":
+			peca.olhar(ponto(e.casa))
+			_area_pendente = e
+			Som.tocar("conjurar")
+			for casa: Vector2i in e.casas:
+				_efeitos.onda(ponto(casa), Color("b48cff"), 0.5, 0.45)
+			await peca.mirar(true)
+			if e.vazia:
+				_soltar_area()
+				await _pausa(0.3)
+		"golpe":
+			await _golpe(e, peca, peca_de(e.alvo))
+		"dano":
+			Som.tocar("acerto_forte" if e.valor >= 8 else "acerto")
+			peca.mudar_vida(e.vida)
+			peca.tremer(0.05 + 0.012 * e.valor)
+			_tremor = minf(0.35, 0.02 * e.valor)
+			_efeitos.clarao(peca.meio(), Color("ff6a4a"), 1.2 + 0.08 * e.valor)
+			_efeitos.faiscas(peca.meio(), Color("ff8a4a"), 12 + 3 * e.valor, 3.0 + 0.15 * e.valor)
+			texto(peca.topo(), "−%d" % e.valor, Color("ff7a66"), mini(44, 24 + e.valor))
+			await _pausa(0.45)
+		"cura":
+			Som.tocar("cura", 0.02)
+			peca.mudar_vida(e.vida)
+			_efeitos.faiscas(pos, Color("6fe08c"), 26, 1.8, true, 0.8)
+			texto(peca.topo(), "+%d" % e.valor, Color("7dec9a"))
+			await _pausa(0.35)
+		"vigor":
+			var cor: Color = Estilo.VIGOR[e.tipo].lightened(0.2)
+			Som.tocar("vigor_" + e.tipo, 0.02)
+			_efeitos.onda(pos, cor, 0.7, 0.35)
+			_efeitos.faiscas(pos, cor, 14, 1.8, true)
+			texto(peca.topo(), "+%d %s" % [e.valor, Estilo.NOMES_VIGOR[e.tipo]], cor, 18)
+			await _pausa(0.18)
+		"drenado":
+			Som.tocar("lentidao")
+			var cor_vigor: Color = Estilo.VIGOR[e.tipo].lightened(0.2)
+			_efeitos.onda(pos, cor_vigor, 1.0)
+			_efeitos.faiscas(pos, cor_vigor, 18, 1.8, true)
+			texto(peca.topo(), "−%d %s" % [e.valor, Estilo.NOMES_VIGOR[e.tipo]], cor_vigor, 18)
+			await _pausa(0.4)
+		"condicao":
+			Som.tocar({"enraizado": "raizes", "atordoado": "atordoado"}.get(e.condicao, "lentidao"))
+			peca.mostrar_condicoes(peca.condicoes_visiveis() + [e.condicao])
+			_efeitos.onda(pos, Color("b48cff"), 1.0)
+			texto(peca.topo(), str(e.condicao).capitalize(), Color("cbb3ff"), 22)
+			await _pausa(0.45)
+		"resistiu":
+			Som.tocar("resistiu")
+			_efeitos.cupula(pos, Estilo.DESTAQUE, 0.5)
+			texto(peca.topo(), "Resistiu!", Estilo.DESTAQUE, 22)
+			await _pausa(0.4)
+		"teleporte":
+			Som.tocar("teleporte")
+			_efeitos.coluna(pos, Color("8fc2ff"))
+			_efeitos.faiscas(pos, Color("8fc2ff"), 30, 2.5, true)
+			await peca.escalar(0.0)
+			peca.position = ponto(e.casa)
+			_efeitos.coluna(peca.position, Color("8fc2ff"))
+			_efeitos.onda(peca.position, Color("8fc2ff"))
+			await peca.escalar(1.0)
+		"empurrao":
+			var origem := peca_de(e.de)
+			origem.disparar(true)
+			Som.tocar("empurrao")
+			for i in 3:
+				_efeitos.onda(origem.position, Color("b48cff"), 1.3 + 0.5 * i, 0.35 + 0.1 * i)
+			_tremor = 0.08
+			await _pausa(0.1)
+			if peca.position.distance_to(ponto(e.casa)) < 0.1:
+				peca.tremer()
+			await peca.deslizar(ponto(e.casa))
+		"escudo":
+			Som.tocar("escudo")
+			peca.bloquear()
+			_efeitos.cupula(pos, Color("a77bff") if CorposDB.protege(CorposDB.ESCUDOS.get(e.p.escudo, {}), true) else Color("b9cbe6"))
+			await _pausa(0.3)
+		"quebra":
+			Som.tocar("quebra")
+			peca.quebrar(e.parte)
+			_efeitos.faiscas(peca.meio(), Color("cfd8e6"), 50, 4.5, false, 0.8)
+			texto(peca.topo() + Vector3.UP * 0.4, "%s quebrou!" % ("Armadura" if e.parte == "armadura" else "Escudo"), Color("dfe7f0"), 20)
+			await _pausa(0.4)
+		"anulada":
+			Som.tocar("anulada")
+			_efeitos.onda(pos, Color("ff6b5a"), 1.0)
+			texto(peca.topo(), "Anulada!", Color("ff8a7a"), 22)
+			await _pausa(0.45)
+		"queda":
+			Som.tocar("queda", 0.02)
+			_efeitos.onda(pos, Estilo.TIMES[e.p.time], 1.8, 0.7)
+			await peca.tombar()
+
+
+func _golpe(e: Dictionary, peca: Boneco, alvo: Boneco) -> void:
+	match e.forma:
+		"corpo":
+			var com_escudo := _carta == "golpear_escudo"
+			_carta = ""
+			Som.tocar("pesada" if com_escudo or peca.p.arma in ["martelo", "machado"] else "espada")
+			await peca.investir(alvo.position, com_escudo)
+			_efeitos.corte(peca.meio(), alvo.meio(), Color("e8eef6"))
+		"projetil":
+			_carta = ""
+			peca.olhar(alvo.position)
+			await peca.mirar(e.magico)
+			Som.tocar("dardo" if e.magico else "besta" if peca.p.arma.begins_with("besta") else "arco")
+			peca.disparar(e.magico)
+			await _efeitos.projetil(peca.meio() + Vector3.UP * 0.2 + peca.global_basis.x * 0.4, alvo.meio(), Color("3f7dff") if e.magico else Color("ffe0b0"), e.magico)
+			if not e.anulado:
+				Som.tocar("magia_acerto" if e.magico else "flecha")
+		_:
+			_soltar_area()
+			await _pausa(0.1)
+	if e.anulado:
+		Som.tocar("esquiva")
+		alvo.esquivar(peca.position)
+		texto(alvo.topo(), "Anulado!", Color("9ff0b8"), 22)
+		await _pausa(0.4)
+
+
+## O raio ou a explosão aparece uma vez, no primeiro alvo atingido.
+func _soltar_area() -> void:
+	if _area_pendente.is_empty():
+		return
+	var e := _area_pendente
+	_area_pendente = {}
+	var origem := peca_de(e.p)
+	origem.disparar(true)
+	_tremor = 0.15
+	if Cartas.obter(e.id).alvo == "direcao":
+		var fim := ponto(e.casas.back())
+		Som.tocar("raio")
+		_efeitos.feixe(origem.meio(), Vector3(fim.x, origem.meio().y, fim.z), Color("9a7bff"))
+	else:
+		Som.tocar("explosao")
+		_efeitos.explosao(ponto(e.casa) + Vector3.UP * 0.3, Color("a184f0"))
+
+
+func comemorar(p: Personagem) -> void:
+	peca_de(p).comemorar()
