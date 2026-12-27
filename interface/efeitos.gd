@@ -153,7 +153,8 @@ func corte(de: Vector3, ate: Vector3, cor := Color("ff9a3d")) -> void:
 	t.chain().tween_callback(m.queue_free)
 
 
-func projetil(de: Vector3, ate: Vector3, cor: Color, magico: bool) -> void:
+## pedra: rocha arremessada, em arco mais alto.
+func projetil(de: Vector3, ate: Vector3, cor: Color, magico: bool, pedra := false) -> void:
 	var no := Node3D.new()
 	add_child(no)
 	no.position = de
@@ -161,6 +162,8 @@ func projetil(de: Vector3, ate: Vector3, cor: Color, magico: bool) -> void:
 	if magico:
 		var nucleo := Modelos.malha(no, Modelos.esfera(0.11), Modelos.brilho(cor.lightened(0.4), 2.5))
 		nucleo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	elif pedra:
+		Modelos.malha(no, Modelos.esfera(0.19, 7), Modelos.texturizado("pedra", Color("a39c8c"), 3.0))
 	else:
 		var haste := Modelos.malha(no, Modelos.caixa(0.03, 0.03, 0.6), Modelos.liso(Color("b07b45")))
 		var ponta := Modelos.malha(haste, PrismMesh.new(), Modelos.liso(Color("e6edf5")), Vector3(0, 0, -0.34))
@@ -169,7 +172,7 @@ func projetil(de: Vector3, ate: Vector3, cor: Color, magico: bool) -> void:
 	clarao(de, cor, 0.9, 0.18)
 	var tempo := clampf(de.distance_to(ate) * 0.055, 0.12, 0.4)
 	var t := _tween()
-	var arco := 0.0 if magico else 0.35
+	var arco := 0.0 if magico else 0.9 if pedra else 0.35
 	var ultimo := [0.0]
 	t.tween_method(func(f: float) -> void:
 		no.position = de.lerp(ate, f) + Vector3.UP * sin(f * PI) * arco

@@ -163,3 +163,47 @@ Criadas para o protótipo, com 6 habilidades de nível 1, 4 em cada um dos níve
 | `desintegrar` | Desintegrar | 5 | Ataque | 6I | Projétil, alcance 5. Cause 9 de dano mágico e destrua a armadura do alvo, física ou arcana. |
 | `passo_etereo` | Passo Etéreo | 5 | Defesa | 4I | Em resposta a um ataque contra você, anule o dano que ele causaria a você e teleporte-se para uma casa livre a até 2 casas. |
 | `ascensao_arcana` | Ascensão Arcana | 5 | Melhoria | 4I | Seus ataques de dano mágico causam +2 de dano. |
+
+## Monstros
+
+Usadas só pela IA e pagas com Miasma (M). As regras dos monstros estão na seção 16 das [regras](regras.md).
+
+| id | Nome | Tipo | Nível | Custo | Efeito |
+|---|---|---|---|---|---|
+| `miasma` | Miasma | Vigor | | | Gera 2M |
+| `miasma_denso` | Miasma Denso | Vigor | | | Gera 3M |
+| `bote` | Bote | Ataque | 1 | 1M | Avance até 3 casas em linha reta e ataque com a arma, pagando o golpe: +1 de dano por casa. |
+| `mordida_dilacerante` | Dilacerar | Reação de ataque | 1 | 1M | Ao atacar com a arma, o ataque causa +2 de dano. |
+| `couro_grosso` | Couro Grosso | Defesa | 1 | 1M | Em resposta a um ataque contra você, reduza o dano dele em 3. |
+| `uivo` | Uivo | Tática | 1 | 2M | Até o final do turno, os ataques de todos os seus aliados e os seus causam +1 de dano. |
+| `estocada_suja` | Golpe Sujo | Reação de ataque | 2 | 2M | Ao atacar com a arma, o ataque causa +1 de dano e, se acertar, deixa o alvo lento. |
+| `ponta_envenenada` | Ponta Envenenada | Reação de ataque | 2 | 2M | Ao atacar com a arma, se o ataque acertar, envenena o alvo: ele perde 2 de vida no final deste turno e do próximo. |
+| `rede` | Rede | Tática | 2 | 3M | Alcance 3. Aplique enraizado a um inimigo. |
+| `esquiva_covarde` | Esquiva Covarde | Esquiva | 2 | 3M | Anule um ataque corpo a corpo contra você. |
+| `contragolpe_morto` | Contragolpe Morto | Ataque | 3 | 3M | Antes de receber o dano de um ataque, ataque o inimigo com sua arma, se ele estiver no alcance. |
+| `mao_da_cova` | Mão da Cova | Tática | 3 | 2M | Alcance 4. Aplique lentidão a um inimigo: ele tem -2 de movimento até o final do próximo turno. |
+| `toque_sepulcral` | Toque Sepulcral | Ataque | 3 | 3M | Alcance 1. Cause 3 de dano mágico. Se acertar, recupere 3 de vida. |
+| `muralha_de_ossos` | Muralha de Ossos | Defesa | 3 | 2M | Em resposta a um ataque contra você, reduza o dano dele em 4. |
+| `pancada_no_chao` | Pancada no Chão | Ataque | 4 | 5M | Ataque um inimigo vizinho com dano base 4 e atordoe-o: ele não faz mais nada neste turno. |
+| `arremessar_pedra` | Arremessar Pedra | Ataque | 4 | 4M | Projétil, alcance 5. Cause 6 de dano físico. |
+| `sede_de_sangue` | Sede de Sangue | Melhoria | 4 | 3M | Seus ataques causam +2 de dano. |
+| `carne_que_fecha` | Carne que Fecha | Defesa | 4 | 3M | Recupere 6 de vida. |
+| `passada_pesada` | Passada Pesada | Movimento | 4 | 2M | Ganhe +2 de movimento até o final do turno. Você pode se mover em seguida. |
+| `sopro_de_fogo` | Sopro de Fogo | Ataque | 5 | 6M | Linha reta, alcance 5. Cause 8 de dano mágico a todos na linha, inclusive aliados. |
+| `bater_de_asas` | Bater de Asas | Tática | 5 | 3M | Alcance 2. Empurre um inimigo até 2 casas. Pode ser usada quando você é engajado, antes do ataque. |
+| `voo` | Voo | Movimento | 5 | 3M | Voe até uma casa livre a até 4 casas, por cima de tudo. Não ativa Golpe Oportuno. |
+| `escamas` | Escamas | Defesa | 5 | 2M | Em resposta a um ataque contra você, reduza o dano dele em 4. |
+| `varrer_com_a_cauda` | Varrer com a Cauda | Ataque | 5 | 2M | Quando um inimigo sair do seu alcance, ataque-o com sua arma. Ele não pode usar esquivas. |
+| `rugido` | Rugido Aterrador | Tática | 5 | 5M | Alcance 3. Atordoe um inimigo: ele não faz mais nada neste turno. |
+| `coracao_em_brasa` | Coração em Brasa | Melhoria | 5 | 3M | No final de cada turno, ganhe 1 de energia. |
+
+**Baralhos:**
+
+| Monstro | Miasma | Miasma Denso | Cartas |
+|---|---:|---:|---|
+| Lobo Corrompido | 4 | 0 | Bote, Dilacerar, Couro Grosso, Uivo |
+| Goblin Lanceiro | 4 | 0 | Golpe Sujo, Rede, Esquiva Covarde, Dilacerar |
+| Goblin Arqueiro | 4 | 0 | Ponta Envenenada, Rede, Esquiva Covarde, Dilacerar |
+| Esqueleto | 3 | 2 | Contragolpe Morto, Mão da Cova, Toque Sepulcral, Muralha de Ossos |
+| Ogro | 5 | 2 | Pancada no Chão, Arremessar Pedra, Sede de Sangue, Carne que Fecha, Passada Pesada, Couro Grosso |
+| Dragão Jovem | 5 | 3 | Sopro de Fogo, Bater de Asas, Voo, Escamas, Varrer com a Cauda, Rugido Aterrador, Coração em Brasa |

@@ -2,7 +2,7 @@ class_name Cartas
 ## Ponto único de consulta das cartas da Mente.
 
 static func obter(id: String) -> Dictionary:
-	for banco: Dictionary in [VigorDB.CARTAS, TruquesDB.CARTAS, HabilidadesDB.CARTAS, DesvantagensDB.CARTAS]:
+	for banco: Dictionary in [VigorDB.CARTAS, TruquesDB.CARTAS, HabilidadesDB.CARTAS, DesvantagensDB.CARTAS, MonstrosDB.CARTAS]:
 		if banco.has(id):
 			return banco[id]
 	push_error("Carta desconhecida: " + id)
@@ -21,7 +21,7 @@ static func texto_custo(custo: Dictionary, x: String = "") -> String:
 	var partes: PackedStringArray = []
 	for tipo: String in custo:
 		partes.append(str(custo[tipo]) + ("" if tipo == "Q" else tipo))
-	if x in ["F", "D", "I"]:
+	if x in ["F", "D", "I", "M"]:
 		partes.append("X" + x)
 	return " + ".join(partes) if not partes.is_empty() else "0"
 

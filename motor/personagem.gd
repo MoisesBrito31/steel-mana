@@ -16,6 +16,14 @@ var mao: Array[String] = []
 var descarte: Array[String] = []
 var melhorias: Array[String] = []
 
+## Só dos monstros: ficha em MonstrosDB e valores que substituem os dos personagens.
+var monstro := ""
+var movimento_base := Balanceamento.MOVIMENTO
+var tamanho_mao := Balanceamento.MAO
+var agilidade := 0
+var remontou := false
+var furioso := false
+
 var arma := ""
 var armadura := ""
 var escudo := ""
@@ -44,7 +52,20 @@ static func criar(config: Dictionary) -> Personagem:
 	p.escudo = config.get("escudo", "")
 	for id: String in config.baralho:
 		p.baralho.append(id)
+	p.monstro = config.get("monstro", "")
+	if p.monstro != "":
+		var ficha: Dictionary = MonstrosDB.FICHAS[p.monstro]
+		p.vida = ficha.vida
+		p.vida_max = ficha.vida
+		p.movimento_base = ficha.movimento
+		p.tamanho_mao = ficha.mao
+		p.agilidade = ficha.agilidade
+		p.reserva.M = 0
 	return p
+
+
+func traco(id: String) -> bool:
+	return monstro != "" and id in MonstrosDB.FICHAS[monstro].tracos
 
 
 ## Problemas que impedem a partida; vazio se estiver tudo certo.
@@ -106,7 +127,7 @@ static func avisos(config: Dictionary) -> PackedStringArray:
 func clonar() -> Personagem:
 	var n := Personagem.new()
 	for campo: String in ["indice", "time", "nome", "nivel", "vida", "vida_max", "pos", "arma", "armadura", "escudo",
-			"compra_ate", "mov_gasto", "atacou", "causou_dano", "usou_magia_ataque"]:
+			"monstro", "movimento_base", "tamanho_mao", "agilidade", "remontou", "furioso", "compra_ate", "mov_gasto", "atacou", "causou_dano", "usou_magia_ataque"]:
 		n.set(campo, get(campo))
 	n.reserva = reserva.duplicate()
 	n.baralho = baralho.duplicate()
@@ -144,11 +165,11 @@ func com_condicao(condicao: String, turno: int) -> bool:
 
 
 func dados_arma() -> Dictionary:
-	return CorposDB.ARMAS.get(arma, {})
+	return CorposDB.ARMAS.get(arma, MonstrosDB.ARMAS.get(arma, {}))
 
 
 func movimento_maximo(turno: int) -> int:
-	var total := Balanceamento.MOVIMENTO + soma("movimento", turno)
+	var total := movimento_base + soma("movimento", turno)
 	total += CorposDB.ARMADURAS.get(armadura, {}).get("movimento", 0)
 	total += CorposDB.ESCUDOS.get(escudo, {}).get("movimento", 0)
 	if com_condicao("lento", turno):

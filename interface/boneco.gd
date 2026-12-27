@@ -35,7 +35,7 @@ var _pose: Tween
 
 ## tipo: "soldado" ou "mago". O equipamento vem do personagem.
 static func criar(personagem: Personagem, tipo: String) -> Boneco:
-	var b := Boneco.new()
+	var b: Boneco = Boneco.new() if personagem.monstro == "" else Monstro.new()
 	b.p = personagem
 	b.classe = tipo
 	b.vida = personagem.vida
@@ -319,6 +319,9 @@ func _process(delta: float) -> void:
 		_cristal.scale = Vector3(1, 1.5, 1) * (1.0 + 0.1 * sin(_tempo * 3.0))
 	if _marcas.has("atordoado"):
 		_marcas.atordoado.rotation.y = _tempo * 3.0
+	if _marcas.has("envenenado"):
+		_marcas.envenenado.rotation.y = _tempo * 0.8
+		_marcas.envenenado.position.y = 0.05 * sin(_tempo * 2.5)
 	if _marcas.has("lento"):
 		_marcas.lento.scale = Vector3.ONE * (1.0 + 0.08 * sin(_tempo * 3.0))
 
@@ -369,8 +372,8 @@ func investir(ponto: Vector3, com_escudo := false) -> void:
 	olhar(ponto)
 	var distancia := Vector2(ponto.x - global_position.x, ponto.z - global_position.z).length()
 	var avanco := clampf(distancia - 0.85, 0.12, 0.6)
-	var estoca := p.arma in ["lanca", "adaga"]
-	var pesada := p.arma in ["martelo", "machado"]
+	var estoca := p.arma in ["lanca", "adaga", "lanca_goblin"]
+	var pesada := p.arma in ["martelo", "machado", "clava"]
 	var armar := {"ombro_d": 2.7, "cotovelo_d": 0.7, "tronco": 0.16, "giro": -0.35, "abre": 0.1}
 	var bater := {"ombro_d": 0.95, "cotovelo_d": 0.15, "tronco": -0.4, "giro": 0.3, "punho_d": -PI / 2 - 0.45, "abre": 0.05}
 	if pesada:
@@ -524,6 +527,9 @@ func mostrar_condicoes(lista: Array) -> void:
 				for i in 4:
 					var estrela := Modelos.malha(marca, Modelos.prisma(0.1, 0.1, 0.04), Modelos.brilho(Estilo.DESTAQUE, 1.4), Vector3(0.26, 0, 0).rotated(Vector3.UP, TAU * i / 4))
 					estrela.rotation.y = TAU * i / 4
+			"envenenado":
+				for i in 6:
+					Modelos.malha(marca, Modelos.esfera(0.04 + 0.012 * (i % 3), 10), Modelos.brilho(Color("8fdc4a"), 0.9), Vector3(0.38, 0.25 + 0.17 * i, 0).rotated(Vector3.UP, TAU * i / 6))
 			"lento":
 				for i in 2:
 					Modelos.malha(marca, Modelos.toro(0.4 + 0.05 * i, 0.44 + 0.05 * i), Modelos.brilho(Color("6a7dff"), 0.9), Vector3(0, 0.06 + 0.18 * i, 0))

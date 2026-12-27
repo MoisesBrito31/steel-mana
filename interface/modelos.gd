@@ -177,12 +177,27 @@ static func arma(id: String) -> Node3D:
 			malha(no, caixa(0.36, 0.2, 0.2), ferro, Vector3(0, 0.62, 0))
 			for lado: float in [-1.0, 1.0]:
 				malha(no, caixa(0.05, 0.23, 0.23), ouro, Vector3(0.16 * lado, 0.62, 0))
+		"lanca_goblin":
+			malha(no, cone(0.018, 0.022, 0.7), madeira, Vector3(0, -0.05, 0), Vector3(0, 0, 0.05))
+			malha(no, cone(0.016, 0.018, 0.6), madeira, Vector3(-0.005, 0.55, 0), Vector3(0, 0, -0.04))
+			malha(no, placa([Vector2(-0.02, 0.8), Vector2(0.07, 0.88), Vector2(0.03, 0.93), Vector2(0.01, 1.1), Vector2(-0.05, 0.92)], 0.025), ferro)
+			malha(no, cone(0.032, 0.032, 0.08), liso(Color("7d211b")), Vector3(0.01, 0.8, 0))
+		"lamina_ossea":
+			var osso := liso(Color("e6dcc3"), 0.6)
+			malha(no, placa([Vector2(-0.03, 0.05), Vector2(0.04, 0.05), Vector2(0.075, 0.35), Vector2(0.05, 0.75), Vector2(-0.01, 0.45), Vector2(-0.07, 0.4), Vector2(-0.025, 0.33), Vector2(-0.075, 0.24), Vector2(-0.03, 0.2)], 0.03), osso)
+			malha(no, cone(0.022, 0.022, 0.18), liso(Color("4a2c1c")), Vector3(0, -0.03, 0))
+			malha(no, esfera(0.035, 10), brilho(Color("d65cff"), 1.4), Vector3(0, 0.07, 0))
+		"clava":
+			malha(no, torno([Vector2(0.028, -0.2), Vector2(0.035, 0.1), Vector2(0.08, 0.35), Vector2(0.11, 0.6), Vector2(0.08, 0.72), Vector2(0, 0.74)], 14), madeira)
+			for i in 6:
+				var lugar := Vector3(0.1, 0.42 + 0.12 * (i % 3), 0).rotated(Vector3.UP, TAU * i / 6)
+				malha(no, cone(0.022, 0.002, 0.09, 6), ferro, lugar * Vector3(1.2, 1, 1.2), Vector3(0, -lugar.signed_angle_to(Vector3(1, lugar.y, 0), Vector3.UP), -PI / 2))
 		"lanca":
 			malha(no, cone(0.02, 0.02, 1.35), madeira, Vector3(0, 0.2, 0))
 			malha(no, placa([Vector2(0, 0.86), Vector2(0.055, 0.92), Vector2(0, 1.12), Vector2(-0.055, 0.92)], 0.025), aco)
 			malha(no, cone(0.03, 0.03, 0.06), ouro, Vector3(0, 0.86, 0))
-		"arco_curto", "arco_longo":
-			var alto := 0.36 if id == "arco_curto" else 0.52
+		"arco_curto", "arco_longo", "arco_goblin":
+			var alto := 0.52 if id == "arco_longo" else 0.36
 			var antes := Vector2(-0.12, -alto)
 			for i in range(1, 13):
 				var f := i / 6.0 - 1.0

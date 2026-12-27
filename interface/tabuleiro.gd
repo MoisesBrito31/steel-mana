@@ -81,11 +81,16 @@ func mostrar_na_vitrine(configs: Array) -> void:
 	for peca in _pecas:
 		peca.queue_free()
 	_pecas.clear()
-	for time in 2:
-		var p := Personagem.criar(configs[time])
-		p.time = time
-		p.pos = Vector2i(4 + 2 * time, 5)
-		_criar_boneco(p, configs[time].get("classe", "soldado"))
+	var fila: Array[Vector3] = [Vector3(6, 0, 5)]
+	match configs.size():
+		3: fila = [Vector3(5.6, 0, 5.5), Vector3(6.0, 0, 4.3)]
+		5: fila = [Vector3(5.6, 0, 6.1), Vector3(6.1, 0, 5.1), Vector3(5.5, 0, 4.2), Vector3(4.9, 0, 3.0)]
+		4: fila = [Vector3(5.6, 0, 6.0), Vector3(6.0, 0, 4.9), Vector3(5.2, 0, 3.6)]
+	for i in configs.size():
+		var p := Personagem.criar(configs[i])
+		p.time = mini(i, 1)
+		_criar_boneco(p, configs[i].get("classe", "soldado"))
+		_pecas[i].position = ponto(Vector2i.ZERO) + (Vector3(4, 0, 5) if i == 0 else fila[i - 1])
 
 
 # --- Construção ---
@@ -167,7 +172,8 @@ func _criar_boneco(p: Personagem, classe: String) -> void:
 
 ## Fotografa um boneco igual, em um mundo à parte, para o painel do personagem.
 func _retratar(boneco: Boneco) -> void:
-	var estudio := estudio_de(boneco.p, boneco.classe, Vector2i(160, 192), Vector3(0, 1.12 if boneco.classe == "mago" else 1.05, 0), 1.0)
+	var foto: Array = Monstro.FOTO.get(boneco.p.monstro, [Vector3(0, 1.12 if boneco.classe == "mago" else 1.05, 0), 1.0])
+	var estudio := estudio_de(boneco.p, boneco.classe, Vector2i(160, 192), foto[0], foto[1])
 	add_child(estudio)
 	boneco.retrato = estudio.get_texture()
 
@@ -394,7 +400,9 @@ func tocar(e: Dictionary) -> void:
 			var ataca: bool = carta.get("efeitos", []).any(func(f: Dictionary) -> bool: return f.tipo in ["ataque", "investida", "devolver"])
 			if not ataca:
 				Som.tocar({"melhoria": "melhoria", "defesa": "escudo", "movimento": "esquiva", "esquiva": "esquiva"}.get(carta.subtipo, "conjurar"))
-				peca.gesto(carta.subtipo == "melhoria" or peca.classe == "mago")
+				peca.gesto(carta.subtipo == "melhoria" or peca.classe == "mago" or e.id in ["uivo", "rugido"])
+				if e.id in ["uivo", "rugido"]:
+					Som.tocar("rugido", 0.05)
 				_efeitos.aura(pos, carta.subtipo)
 				await _pausa(0.3)
 		"mira":
@@ -406,7 +414,7 @@ func tocar(e: Dictionary) -> void:
 			_area_pendente = e
 			Som.tocar("conjurar")
 			for casa: Vector2i in e.casas:
-				_efeitos.onda(ponto(casa), Color("b48cff"), 0.5, 0.45)
+				_efeitos.onda(ponto(casa), Cartas.obter(e.id).get("cor_efeito", Color("b48cff")), 0.5, 0.45)
 			await peca.mirar(true)
 			if e.vazia:
 				_soltar_area()
@@ -478,6 +486,21 @@ func tocar(e: Dictionary) -> void:
 			peca.bloquear()
 			_efeitos.cupula(pos, Color("a77bff") if CorposDB.protege(CorposDB.ESCUDOS.get(e.p.escudo, {}), true) else Color("b9cbe6"))
 			await _pausa(0.3)
+		"remontar":
+			Som.tocar("quebra")
+			_efeitos.faiscas(pos + Vector3.UP * 0.2, Color("e6dcc3"), 40, 3.0, false, 0.7)
+			peca.mostrar_condicoes([])
+			peca.mudar_vida(e.vida)
+			texto(peca.topo(), "Remontar!", Color("e9a6ff"), 24)
+			await (peca as Monstro).remontar()
+		"furia":
+			Som.tocar("rugido", 0.05)
+			peca.gesto(true)
+			for i in 3:
+				_efeitos.onda(pos, Color("ff5a3a"), 1.0 + 0.5 * i, 0.4 + 0.12 * i)
+			_tremor = 0.2
+			texto(peca.topo(), "Fúria!", Color("ff7a4a"), 30)
+			await _pausa(0.7)
 		"quebra":
 			Som.tocar("quebra")
 			peca.quebrar(e.parte)
@@ -500,18 +523,19 @@ func _golpe(e: Dictionary, peca: Boneco, alvo: Boneco) -> void:
 		"corpo":
 			var com_escudo := _carta == "golpear_escudo"
 			_carta = ""
-			Som.tocar("pesada" if com_escudo or peca.p.arma in ["martelo", "machado"] else "espada")
+			Som.tocar("pesada" if com_escudo or peca.p.arma in ["martelo", "machado", "clava"] else "mordida" if peca.p.arma in ["presas", "garras_dragao"] else "espada")
 			await peca.investir(alvo.position, com_escudo)
 			_efeitos.corte(peca.meio(), alvo.meio(), Color("e8eef6"))
 		"projetil":
+			var pedra := _carta == "arremessar_pedra"
 			_carta = ""
 			peca.olhar(alvo.position)
 			await peca.mirar(e.magico)
-			Som.tocar("dardo" if e.magico else "besta" if peca.p.arma.begins_with("besta") else "arco")
+			Som.tocar("dardo" if e.magico else "pesada" if pedra else "besta" if peca.p.arma.begins_with("besta") else "arco")
 			peca.disparar(e.magico)
-			await _efeitos.projetil(peca.meio() + Vector3.UP * 0.2 + peca.global_basis.x * 0.4, alvo.meio(), Color("3f7dff") if e.magico else Color("ffe0b0"), e.magico)
+			await _efeitos.projetil(peca.meio() + Vector3.UP * 0.2 + peca.global_basis.x * 0.4, alvo.meio(), Color("3f7dff") if e.magico else Color("8b8578") if pedra else Color("ffe0b0"), e.magico, pedra)
 			if not e.anulado:
-				Som.tocar("magia_acerto" if e.magico else "flecha")
+				Som.tocar("magia_acerto" if e.magico else "acerto_forte" if pedra else "flecha")
 		_:
 			_soltar_area()
 			await _pausa(0.1)
@@ -533,8 +557,13 @@ func _soltar_area() -> void:
 	_tremor = 0.15
 	if Cartas.obter(e.id).alvo == "direcao":
 		var fim := ponto(e.casas.back())
-		Som.tocar("raio")
-		_efeitos.feixe(origem.meio(), Vector3(fim.x, origem.meio().y, fim.z), Color("9a7bff"))
+		var cor: Color = Cartas.obter(e.id).get("cor_efeito", Color("9a7bff"))
+		var fogo: bool = Cartas.obter(e.id).has("cor_efeito")
+		Som.tocar("explosao" if fogo else "raio")
+		_efeitos.feixe(origem.meio(), Vector3(fim.x, 0.3 if fogo else origem.meio().y, fim.z), cor)
+		if fogo:
+			for casa: Vector2i in e.casas:
+				_efeitos.explosao(ponto(casa) + Vector3.UP * 0.2, cor)
 	else:
 		Som.tocar("explosao")
 		_efeitos.explosao(ponto(e.casa) + Vector3.UP * 0.3, Color("a184f0"))

@@ -47,7 +47,7 @@ func iniciar(configs: Array, id_mapa: String, semente := -1) -> void:
 		usados[p.time] += 1
 		personagens.append(p)
 		_embaralhar(p.baralho)
-		_comprar_ate(p, Balanceamento.MAO)
+		_comprar_ate(p, p.tamanho_mao)
 	_definir_inicial()
 
 
@@ -56,7 +56,7 @@ func _definir_inicial() -> void:
 	var destreza := [0, 0]
 	for p in personagens:
 		if p.vivo():
-			destreza[p.time] += p.reserva.D
+			destreza[p.time] += p.reserva.D + p.agilidade
 	if destreza[0] == destreza[1]:
 		inicial = rng.randi_range(0, 1)
 		motivo_inicial = "sorteio, Destreza empatada em %d" % destreza[0]
@@ -272,6 +272,8 @@ func _passivo(p: Personagem, chave: String) -> int:
 	var total := 0
 	for id in p.melhorias:
 		total += Cartas.obter(id).passivo.get(chave, 0)
+	if p.furioso and chave == "golpes_a_mais":
+		total += 1
 	return total
 
 
@@ -288,7 +290,7 @@ func _falta_vigor(p: Personagem) -> String:
 
 
 func _somar_x(custo: Dictionary, tipo: String, x: int) -> void:
-	if tipo in ["F", "D", "I"] and x > 0:
+	if tipo in ["F", "D", "I", "M"] and x > 0:
 		custo[tipo] = custo.get(tipo, 0) + x
 
 
@@ -307,7 +309,7 @@ func pode_pagar(p: Personagem, custo: Dictionary, com_mao := false) -> bool:
 			saldo[tipo] -= custo[tipo]
 			if saldo[tipo] < 0:
 				return false
-	return saldo.F + saldo.D + saldo.I >= custo.get("Q", 0)
+	return saldo.values().reduce(func(a: int, b: int) -> int: return a + b, 0) >= custo.get("Q", 0)
 
 
 func _pagar(p: Personagem, custo: Dictionary) -> void:
@@ -328,7 +330,7 @@ func x_maximo(p: Personagem, fonte: String, custo_fixo: Dictionary) -> int:
 	match fonte:
 		"mao_forca": return p.mao.count("vigor_forca")
 		"movimento": return p.movimento_disponivel(turno)
-		"F", "D", "I": return maxi(0, _saldo(p)[fonte] - custo_fixo.get(fonte, 0))
+		"F", "D", "I", "M": return maxi(0, _saldo(p)[fonte] - custo_fixo.get(fonte, 0))
 	return 0
 
 
@@ -672,7 +674,8 @@ func _passo_mover(t: Dictionary) -> void:
 	if emboscado or not de.is_empty():
 		return
 	pilha.pop_back()
-	_chegar(p)
+	if not t.get("recuo", false):
+		_chegar(p)
 
 
 ## Quem termina um movimento engajando pode atacar com a arma.
@@ -926,6 +929,7 @@ func _passo(t: Dictionary) -> bool:
 			pilha.pop_back()
 			prioridade = 1 - t.time
 		"mover": _passo_mover(t)
+		"recuo": _passo_recuo(t)
 		"carta": _passo_carta(t)
 		"ataque": _passo_ataque(t)
 		"condicao": _passo_condicao(t)
@@ -1001,7 +1005,8 @@ func _aplicar_efeito(t: Dictionary, p: Personagem, carta: Dictionary, efeito: Di
 				valor = p.dados_arma().dano
 			if not efeito.get("acumula", true):
 				p.temps = p.temps.filter(func(e: Dictionary) -> bool: return e.chave != efeito.chave)
-			_temp(p, efeito.chave, valor, efeito.get("inicio", 0), efeito.get("turnos", 1))
+			for quem: Personagem in do_time(p.time) if efeito.get("time", false) else [p]:
+				_temp(quem, efeito.chave, valor, efeito.get("inicio", 0), efeito.get("turnos", 1))
 		"compra_ate":
 			p.compra_ate = maxi(p.compra_ate, efeito.valor)
 		"comprar_e_descartar":
@@ -1024,10 +1029,7 @@ func _aplicar_efeito(t: Dictionary, p: Personagem, carta: Dictionary, efeito: Di
 		"empurrar":
 			var alvo := em(t.casa)
 			if alvo != null:
-				var antes := alvo.pos
-				_empurrar(p.pos, alvo, efeito.valor)
-				_evento("empurrao", {"p": alvo, "de": p, "casa": alvo.pos})
-				_emboscar(alvo, antes)
+				_empurrao(p, alvo, efeito.valor)
 		"reforcar":
 			for golpe: Dictionary in ref.golpes:
 				golpe.bonus += efeito.get("valor", 0) + efeito.get("por_x", 0) * t.x
@@ -1081,6 +1083,29 @@ func _aplicar_efeito(t: Dictionary, p: Personagem, carta: Dictionary, efeito: Di
 				pilha.append({"t": "condicao", "etapa": 0, "alvo": alvo, "condicao": efeito.condicao, "anulado": false})
 		"ataque":
 			_efeito_ataque(t, p, carta, efeito)
+
+
+func _empurrao(p: Personagem, alvo: Personagem, casas: int) -> void:
+	var antes := alvo.pos
+	_empurrar(p.pos, alvo, casas)
+	_evento("empurrao", {"p": alvo, "de": p, "casa": alvo.pos})
+	_emboscar(alvo, antes)
+
+
+## Covarde: depois de acertar, dá um passo de graça para longe do alvo.
+func _passo_recuo(t: Dictionary) -> void:
+	pilha.pop_back()
+	var p: Personagem = t.p
+	if not p.vivo() or p.com_condicao("enraizado", turno) or p.com_condicao("atordoado", turno):
+		return
+	var melhor := p.pos
+	for direcao in Mapa.RETAS:
+		var casa := p.pos + direcao
+		if mapa.livre(casa) and em(casa) == null and casa.distance_squared_to(t.de) > melhor.distance_squared_to(t.de):
+			melhor = casa
+	if melhor != p.pos:
+		p.mov_gasto -= 1
+		pilha.append({"t": "mover", "p": p, "caminho": [melhor] as Array[Vector2i], "recuo": true})
 
 
 ## Afasta o alvo pelo eixo de maior distância, ou na diagonal se forem iguais.
@@ -1137,7 +1162,9 @@ func _declarar_ataques(p: Personagem, alvos: Array[Personagem], spec: Dictionary
 	var bonus: int = spec.get("bonus", 0)
 	for id in p.melhorias:
 		var passivo: Dictionary = Cartas.obter(id).passivo
-		bonus += passivo.get("dano_magico", 0) if magico else 0
+		bonus += passivo.get("dano", 0) + (passivo.get("dano_magico", 0) if magico else 0)
+	if p.furioso:
+		bonus += 2
 	if com_arma:
 		bonus += p.consumir("forca_interior", turno)
 	# Só as habilidades são magias; o ataque do Cajado não é.
@@ -1152,7 +1179,7 @@ func _declarar_ataques(p: Personagem, alvos: Array[Personagem], spec: Dictionary
 		golpes.push_front({"t": "ataque", "etapa": 0, "atacante": p, "alvo": alvos[i], "nome": spec.nome,
 			"forma": forma, "magico": magico, "arma": com_arma,
 			"alcance_1": arma.alcance.alcance_max == 1 if com_arma else spec.get("alcance_1", false),
-			"base": spec.base, "multiplicador": 1, "bonus": bonus, "reducao": 0,
+			"base": spec.base, "multiplicador": 1, "bonus": bonus + (2 if com_arma and _cercado(p, alvos[i]) else 0), "reducao": 0, "cura": spec.get("cura", 0),
 			"alvo_unico": alvos.size() == 1, "escudo_ativo": false, "transpassar": 0, "anulado": false,
 			"em_resposta": spec.get("em_resposta", false), "sem_dobro": spec.get("extra", false), "sem_resposta": spec.get("sem_resposta", false), "sem_esquiva": spec.get("sem_esquiva", false),
 			"condicao": spec.get("condicao", ""), "destroi_armadura": spec.get("destroi_armadura", false),
@@ -1163,6 +1190,13 @@ func _declarar_ataques(p: Personagem, alvos: Array[Personagem], spec: Dictionary
 		_log("%s ataca %s com %s." % [p.nome, golpe.alvo.nome, spec.nome])
 	if not golpes.is_empty():
 		_abrir_janela("ataque_escolhido", p.time, {"atacante": p, "forma": forma, "magico": magico, "arma": com_arma, "golpes": golpes})
+
+
+## Matilha: outro aliado de quem ataca está em uma casa vizinha ao alvo.
+func _cercado(p: Personagem, alvo: Personagem) -> bool:
+	return p.traco("matilha") and do_time(p.time).any(func(outro: Personagem) -> bool:
+		var d := (outro.pos - alvo.pos).abs()
+		return outro != p and maxi(d.x, d.y) == 1)
 
 
 func _passo_ataque(t: Dictionary) -> void:
@@ -1200,6 +1234,13 @@ func _passo_ataque(t: Dictionary) -> void:
 			_ataque_resolvido(t)
 			if condicao != "" and alvo.vivo():
 				pilha.append({"t": "condicao", "etapa": 0, "alvo": alvo, "condicao": condicao, "depois": depois, "anulado": false})
+			if t.cura > 0 and atacante.vivo():
+				atacante.vida = mini(atacante.vida_max, atacante.vida + t.cura)
+				_evento("cura", {"p": atacante, "valor": t.cura, "vida": atacante.vida})
+			if t.arma and alvo.vivo() and atacante.vivo() and atacante.traco("brutamontes"):
+				_empurrao(atacante, alvo, 1)
+			if t.arma and not t.em_resposta and atacante.traco("covarde"):
+				pilha.append({"t": "recuo", "p": atacante, "de": alvo.pos})
 			if alvo.time != atacante.time:
 				_oferecer_compra(atacante)
 
@@ -1290,7 +1331,7 @@ func calcular_dano(t: Dictionary) -> Array[Dictionary]:
 		if alvo == t.alvo:
 			reducao += t.reducao
 		if not t.magico:
-			reducao += alvo.soma("reducao_fisica", turno)
+			reducao += alvo.soma("reducao_fisica", turno) + (2 if alvo.traco("ossos") else 0)
 		var armadura: Dictionary = CorposDB.ARMADURAS.get(alvo.armadura, {})
 		if CorposDB.protege(armadura, t.magico):
 			reducao += armadura.reducao
@@ -1333,7 +1374,17 @@ func _aplicar_golpe(t: Dictionary, golpe: Dictionary) -> void:
 func _ferir(p: Personagem, dano: int) -> void:
 	p.vida = maxi(0, p.vida - dano)
 	_evento("dano", {"p": p, "valor": dano, "vida": p.vida})
+	if not p.vivo() and p.traco("remontar") and not p.remontou:
+		p.remontou = true
+		p.vida = 5
+		p.condicoes.clear()
+		_evento("remontar", {"p": p, "vida": p.vida})
+		_log("%s se remontou!" % p.nome)
 	if p.vivo():
+		if p.traco("furia") and not p.furioso and p.vida * 2 <= p.vida_max:
+			p.furioso = true
+			_evento("furia", {"p": p})
+			_log("%s está furioso!" % p.nome)
 		return
 	_evento("queda", {"p": p})
 	_log("%s caiu!" % p.nome)
@@ -1377,14 +1428,18 @@ func _passo_fim_turno(t: Dictionary) -> void:
 		for time: int in [1 - inicial, inicial]:
 			for p in do_time(time):
 				pilha.append({"t": "descarte", "p": p})
-				_pedir_escolha(p, "vigor", "%s: escolha o vigor passivo" % p.nome, ["F", "D", "I"])
+				if p.monstro == "":
+					_pedir_escolha(p, "vigor", "%s: escolha o vigor passivo" % p.nome, ["F", "D", "I"])
+				else:
+					p.reserva.M += Balanceamento.VIGOR_PASSIVO
+					_evento("vigor", {"p": p, "id": "", "tipo": "M", "valor": Balanceamento.VIGOR_PASSIVO})
 		return
 	pilha.pop_back()
 	turno += 1
 	for p in personagens:
 		if p.vivo():
 			p.novo_turno(turno)
-			var mao := Balanceamento.MAO
+			var mao := p.tamanho_mao
 			for id in p.melhorias:
 				mao += Cartas.obter(id).passivo.get("mao_extra", 0)
 			_comprar_ate(p, maxi(mao, p.compra_ate))
@@ -1399,6 +1454,11 @@ func _passo_fim_turno(t: Dictionary) -> void:
 
 
 func _efeitos_fim_turno(p: Personagem) -> void:
+	if p.com_condicao("envenenado", turno):
+		_log("%s sofre com o veneno." % p.nome)
+		_ferir(p, Balanceamento.VENENO)
+		if not p.vivo():
+			return
 	for id in p.melhorias:
 		var passivo: Dictionary = Cartas.obter(id).passivo
 		if passivo.has("fim_turno") and (p.causou_dano or not passivo.get("se_causou_dano", false)):

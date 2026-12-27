@@ -1,8 +1,8 @@
 class_name Preparacao
 extends Control
-## Escolha dos dois personagens antes da partida.
+## Escolha dos dois personagens, ou do herói e do grupo de monstros, antes da partida.
 
-signal pronto(configs: Array)
+signal pronto(configs: Array, mapa: String)
 signal ajustar_som
 signal editar(time: int, config: Dictionary, nome_salvo: String)
 
@@ -10,6 +10,9 @@ const SALVO := "salvo:"
 
 ## Últimas escolhas, mantidas entre partidas para repetir testes.
 static var contra_ia := true
+static var contra_monstros := false
+## Quantos de cada monstro, na ordem de MonstrosDB.FICHAS.
+static var grupo := {"lobo": 3}
 static var escolhas: Array[Dictionary] = [{"modelo": "soldado_3"}, {"modelo": "mago_3"}]
 
 var _opcoes: Array[Dictionary] = [{}, {}]
@@ -20,6 +23,14 @@ var _aberta: Control
 var _aviso := Estilo.rotulo("", 16, Color("ffd9c2"))
 var _vitrine := Tabuleiro.new()
 var _resumos: Array[Label] = [null, null]
+## Lado direito: o segundo personagem ou os monstros.
+var _rival: Control
+var _monstros: Control
+var _abas: Array[Button] = []
+var _prontos := OptionButton.new()
+var _contadores := {}
+var _ficha_encontro := VBoxContainer.new()
+var _opcao_modo := OptionButton.new()
 
 
 func _ready() -> void:
@@ -42,7 +53,17 @@ func _ready() -> void:
 		painel.custom_minimum_size.x = 350
 		painel.add_theme_stylebox_override("panel", Estilo.couro(24))
 		add_child(painel)
-		painel.add_child(_criar_lado(time))
+		var lado := _criar_lado(time)
+		if time == 0:
+			painel.add_child(lado)
+		else:
+			_rival = lado
+			_monstros = _criar_monstros()
+			var coluna := VBoxContainer.new()
+			coluna.add_theme_constant_override("separation", 10)
+			painel.add_child(coluna)
+			for no: Control in [_criar_abas(), _rival, _monstros]:
+				coluna.add_child(no)
 		painel.anchor_left = time
 		painel.anchor_right = time
 		painel.anchor_top = 0.5
@@ -70,18 +91,18 @@ func _ready() -> void:
 	_aviso.add_theme_constant_override("outline_size", 8)
 	_aviso.add_theme_color_override("font_outline_color", Color("3a0f08"))
 	base.add_child(_aviso)
-	var opcao_modo := OptionButton.new()
-	opcao_modo.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	opcao_modo.add_item("Contra a IA (você é o time Azul)")
-	opcao_modo.add_item("Controlar os dois lados")
-	opcao_modo.select(0 if contra_ia else 1)
-	opcao_modo.item_selected.connect(func(i: int) -> void: contra_ia = i == 0)
-	base.add_child(opcao_modo)
+	_opcao_modo.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_opcao_modo.add_item("Contra a IA (você é o time Azul)")
+	_opcao_modo.add_item("Controlar os dois lados")
+	_opcao_modo.select(0 if contra_ia else 1)
+	_opcao_modo.item_selected.connect(func(i: int) -> void: contra_ia = i == 0)
+	base.add_child(_opcao_modo)
 	var comecar := Estilo.colorir(Estilo.botao("Começar partida", _comecar), Estilo.DESTAQUE)
 	comecar.custom_minimum_size = Vector2(320, 58)
 	comecar.add_theme_font_override("font", Estilo.fonte_titulo())
 	comecar.add_theme_font_size_override("font_size", 24)
 	base.add_child(comecar)
+	_mostrar_modo()
 	var som := Estilo.botao("Som", func() -> void: ajustar_som.emit())
 	add_child(som)
 	som.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
@@ -117,6 +138,134 @@ func _criar_lado(time: int) -> Control:
 	botoes.add_child(Estilo.botao("Criar novo", _abrir_criacao.bind(time)))
 	coluna.add_child(botoes)
 	return coluna
+
+
+## Alterna o adversário entre um personagem e um grupo de monstros.
+func _criar_abas() -> Control:
+	var linha := HBoxContainer.new()
+	linha.add_theme_constant_override("separation", 6)
+	var juntos := ButtonGroup.new()
+	for i in 2:
+		var b := Estilo.botao_filtro(["Personagem", "Monstros"][i], Color("b4536a"))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.button_group = juntos
+		b.pressed.connect(func() -> void:
+			contra_monstros = i == 1
+			_mostrar_modo())
+		_abas.append(b)
+		linha.add_child(b)
+	return linha
+
+
+func _criar_monstros() -> Control:
+	var coluna := VBoxContainer.new()
+	coluna.add_theme_constant_override("separation", 6)
+	_prontos.add_item("Grupo próprio")
+	for id: String in MonstrosDB.ENCONTROS:
+		_prontos.add_item("%s (nível %d)" % [MonstrosDB.ENCONTROS[id].nome, MonstrosDB.ENCONTROS[id].nivel])
+		_prontos.set_item_metadata(-1, id)
+	_prontos.item_selected.connect(func(i: int) -> void:
+		if i > 0:
+			grupo.clear()
+			for id: String in MonstrosDB.ENCONTROS[_prontos.get_item_metadata(i)].monstros:
+				grupo[id] = grupo.get(id, 0) + 1
+		_atualizar_monstros())
+	coluna.add_child(_prontos)
+	for id: String in MonstrosDB.FICHAS:
+		coluna.add_child(_criar_contador(id))
+	_ficha_encontro.add_theme_constant_override("separation", 4)
+	# Altura fixa: o painel é centralizado, e os botões não podem sair do lugar entre um clique e outro.
+	_ficha_encontro.custom_minimum_size.y = 172
+	coluna.add_child(_ficha_encontro)
+	return coluna
+
+
+func _criar_contador(id: String) -> Control:
+	var ficha: Dictionary = MonstrosDB.FICHAS[id]
+	var linha := HBoxContainer.new()
+	linha.add_theme_constant_override("separation", 6)
+	linha.tooltip_text = "%d de vida\n%s" % [ficha.vida, "\n".join(_textos_tracos([id]))]
+	var nome := Estilo.titulo(ficha.nome, 15)
+	nome.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	linha.add_child(nome)
+	linha.add_child(Estilo.rotulo("nv. %d" % ficha.nivel, 12, Estilo.APAGADO))
+	var menos := Estilo.botao_filtro("−", Color("b4536a"))
+	var mais := Estilo.botao_filtro("+", Color("b4536a"))
+	var numero := Estilo.titulo("0", 18, Estilo.DESTAQUE)
+	numero.custom_minimum_size.x = 20
+	numero.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	for par: Array in [[menos, -1], [mais, 1]]:
+		par[0].toggle_mode = false
+		par[0].pressed.connect(func() -> void:
+			grupo[id] = grupo.get(id, 0) + par[1]
+			_atualizar_monstros())
+	for no: Control in [menos, numero, mais]:
+		linha.add_child(no)
+	_contadores[id] = {"menos": menos, "mais": mais, "numero": numero}
+	return linha
+
+
+func _ids_grupo() -> Array:
+	var ids: Array = []
+	for id: String in MonstrosDB.FICHAS:
+		for i in grupo.get(id, 0):
+			ids.append(id)
+	return ids
+
+
+func _textos_tracos(ids: Array) -> Array:
+	var textos: Array = []
+	for id: String in ids:
+		for traco: String in MonstrosDB.FICHAS[id].tracos:
+			var texto := "%s: %s" % [MonstrosDB.TRACOS[traco].nome, MonstrosDB.TRACOS[traco].texto]
+			if not texto in textos:
+				textos.append(texto)
+	return textos
+
+
+func _atualizar_monstros() -> void:
+	_aviso.text = ""
+	var ids := _ids_grupo()
+	for id: String in _contadores:
+		var quantos: int = grupo.get(id, 0)
+		_contadores[id].numero.text = str(quantos)
+		_contadores[id].numero.modulate.a = 1.0 if quantos > 0 else 0.4
+		_contadores[id].menos.disabled = quantos == 0
+		_contadores[id].mais.disabled = ids.size() >= Balanceamento.TIME_MAXIMO
+	for filho in _ficha_encontro.get_children():
+		_ficha_encontro.remove_child(filho)
+		filho.queue_free()
+	var texto := "%d de no máximo %d monstros." % [ids.size(), Balanceamento.TIME_MAXIMO]
+	_prontos.select(0)
+	for i in range(1, _prontos.item_count):
+		var dados: Dictionary = MonstrosDB.ENCONTROS[_prontos.get_item_metadata(i)]
+		if dados.monstros == ids:
+			_prontos.select(i)
+			texto = dados.texto
+	_ficha_encontro.add_child(_paragrafo(texto, 14, Estilo.TEXTO))
+	for linha: String in _textos_tracos(ids):
+		_ficha_encontro.add_child(_paragrafo(linha, 12, Estilo.APAGADO))
+	_atualizar_vitrine()
+
+
+func _paragrafo(texto: String, tamanho: int, cor: Color) -> Label:
+	var l := Estilo.rotulo(texto, tamanho, cor)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 290
+	return l
+
+
+func _mostrar_modo() -> void:
+	_aviso.text = ""
+	_rival.visible = not contra_monstros
+	_monstros.visible = contra_monstros
+	# Os monstros são sempre da IA.
+	_opcao_modo.visible = not contra_monstros
+	_abas[int(contra_monstros)].button_pressed = true
+	if contra_monstros:
+		_atualizar_monstros()
+	else:
+		_atualizar_vitrine()
 
 
 func _adicionar(grade: GridContainer, time: int, chave: String, titulo: String, banco: Dictionary, vazio: String) -> void:
@@ -180,7 +329,7 @@ func _atualizar_vitrine() -> void:
 		configs.append(config)
 		var e := Estatisticas.calcular(config.baralho)
 		_resumos[time].text = "%d cartas, %d de vigor" % [e.total, e.vigor]
-	_vitrine.mostrar_na_vitrine(configs)
+	_vitrine.mostrar_na_vitrine([configs[0]] + MonstrosDB.configs_de(_ids_grupo()) if contra_monstros else configs)
 
 
 func _restaurar(time: int) -> void:
@@ -257,7 +406,7 @@ func _abrir_criacao(time: int) -> void:
 
 func _comecar() -> void:
 	var configs: Array = []
-	for time in 2:
+	for time in (1 if contra_monstros else 2):
 		var config := _config_com_equipamento(time)
 		config.time = time
 		config.ia = contra_ia and time == 1
@@ -266,8 +415,16 @@ func _comecar() -> void:
 			_aviso.text = "Time %s: %s%s" % [Combate.NOMES_TIME[time], erros[0], "" if Personagem.excessos(config.baralho).is_empty() else " Ajuste em Montar baralho."]
 			return
 		configs.append(config)
+	if contra_monstros:
+		var ids := _ids_grupo()
+		if ids.is_empty():
+			_aviso.text = "Escolha pelo menos um monstro."
+			return
+		_guardar()
+		pronto.emit(configs + MonstrosDB.configs_de(ids), MonstrosDB.mapa_de(ids))
+		return
 	if configs[0].nome == configs[1].nome:
 		configs[0].nome += " Azul"
 		configs[1].nome += " Vermelho"
 	_guardar()
-	pronto.emit(configs)
+	pronto.emit(configs, "arena")

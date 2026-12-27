@@ -127,7 +127,7 @@ func _criar_catalogo(pai: Control) -> void:
 	for origem: String in ORIGENS:
 		linha.add_child(_criar_filtro("origem", origem, ORIGENS[origem], Estilo.MOLDURAS.get(origem, Color("b98a2e"))))
 	linha.add_child(VSeparator.new())
-	for tipo: String in Estilo.VIGOR:
+	for tipo: String in ["F", "D", "I"]:
 		var b := _criar_filtro("vigor", tipo, "", Estilo.VIGOR[tipo])
 		b.custom_minimum_size.x = 38
 		b.tooltip_text = "Gera ou custa " + Estilo.NOMES_VIGOR[tipo]

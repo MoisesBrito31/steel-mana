@@ -34,7 +34,7 @@ func decidir(c: Combate) -> Dictionary:
 		return _descartar(c)
 	for p in c.do_time(time):
 		for i in p.mao.size():
-			if Cartas.obter(p.mao[i]).tipo == "vigor" and not _guarda_vigor(p, p.mao[i]):
+			if Cartas.obter(p.mao[i]).tipo == "vigor" and not _guarda_vigor(p, p.mao[i]) and c.motivo_carta(p, i) == "":
 				return {"acao": "carta", "p": p.indice, "i": i}
 	return _responder(c) if c.em_janela() else _agir(c)
 
@@ -155,6 +155,8 @@ func avaliar(c: Combate) -> float:
 
 func _valor(c: Combate, p: Personagem) -> float:
 	var v := 10.0 + p.vida - 0.3 * maxi(0, 10 - p.vida)
+	if p.traco("remontar") and not p.remontou:
+		v += 7.0
 	for id in p.melhorias:
 		v += 2.5 + 1.5 * maxi(0, Cartas.obter(id).nivel - 3)
 	for tipo: String in p.reserva:
@@ -163,7 +165,7 @@ func _valor(c: Combate, p: Personagem) -> float:
 	v += 0.6 * CorposDB.ESCUDOS.get(p.escudo, {}).get("reducao", 0)
 	# Perde o resto do turno: pesa mais quanto mais ainda poderia fazer.
 	if p.com_condicao("atordoado", c.turno):
-		v -= 2.0 + 0.3 * mini(p.reserva.F + p.reserva.D + p.reserva.I, 10)
+		v -= 2.0 + 0.3 * mini(p.reserva.F + p.reserva.D + p.reserva.I + p.reserva.get("M", 0), 10)
 	if p.soma("exposto", c.turno + 1) > 0:
 		v -= 1.0
 	v += 0.45 * p.soma("forca_interior", c.turno + 1)
@@ -174,6 +176,8 @@ func _valor(c: Combate, p: Personagem) -> float:
 		v += 1.5 if c.inimigos_em(p, c.casas_arma(p)).is_empty() else 0.6 * p.dados_arma().get("dano", 0)
 	if p.com_condicao("lento", c.turno):
 		v -= 1.0
+	if p.com_condicao("envenenado", c.turno):
+		v -= 2.0 * Balanceamento.VENENO - 1.0
 	if p.com_condicao("enraizado", c.turno):
 		v -= 2.0 if p.dados_arma().get("tipo", "") == "corpo" and c.inimigos_em(p, c.casas_arma(p)).is_empty() else 0.7
 	return v

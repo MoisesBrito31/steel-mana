@@ -1,6 +1,6 @@
 # Steel & Mana: regras do jogo
 
-**Versão 2.25.** Regras implementadas no primeiro protótipo.
+**Versão 2.26.** Regras implementadas no primeiro protótipo.
 
 Marcadores como **[P-21]** apontam para uma decisão em aberto em [pendencias.md](pendencias.md). As cartas estão em [cartas.md](cartas.md).
 
@@ -14,7 +14,7 @@ RPG tático de cartas em tabuleiro quadriculado. O combate combina movimentaçã
 
 **Modos:** campanha contra a IA e jogador contra jogador online.
 
-**Protótipo atual:** 1 contra 1, contra a IA ou com o mesmo jogador controlando os dois lados.
+**Protótipo atual:** 1 contra 1, contra a IA ou com o mesmo jogador controlando os dois lados, e um herói contra grupos de monstros (seção 16).
 
 Cada personagem possui classes e níveis, pontos de vida, um arsenal, um baralho montado a partir dele, equipamentos e efeitos persistentes.
 
@@ -327,7 +327,8 @@ Cada carta de resposta deve declarar sua janela nos dados.
 |---|---|---|---|
 | Atordoamento | Golpear com Escudo, Choque Mental, Emboscada, Nocaute | Seu turno se encerra: não age, não joga cartas (nem de vigor) e não responde a nada | Fim do turno atual |
 | Enraizado | Desequilibrar, Golpe no Joelho, Nocaute, Salto do Tigre, Raízes de Mana | Não pode se mover | Fim do turno seguinte |
-| Lento | Passos Pesados | −2 de movimento | Fim do turno seguinte |
+| Lento | Passos Pesados, Golpe Sujo, Mão da Cova | −2 de movimento | Fim do turno seguinte |
+| Envenenado | Ponta Envenenada | Perde 2 de vida no fim de cada turno, sem redução | Fim do turno seguinte |
 
 Se todos os personagens de um time estão atordoados, o time passa automaticamente. O adversário pode agir em sequência, e o turno acaba quando ele passar. O personagem atordoado ainda recebe o vigor passivo, descarta e compra normalmente no fim do turno.
 
@@ -367,6 +368,7 @@ O motor informa o que aconteceu, em ordem, e a interface anima. As animações n
 | HabilidadesDB | Habilidades de classe |
 | CorposDB | Armas, armaduras e escudos |
 | DesvantagensDB | Desvantagens |
+| MonstrosDB | Monstros, traços, armas naturais, cartas e encontros |
 | MapasDB | Tamanho, obstáculos e áreas de entrada |
 
 Princípios:
@@ -404,3 +406,43 @@ Valores provisórios, para ajustar conforme os testes. Ficam em um único arquiv
 | Movimento base | 3 |
 | Nível base inicial | 3 |
 | Personagens por time | 1 a 4 |
+
+## 16. Monstros
+
+São controlados sempre pela IA e seguem as mesmas regras dos personagens: baralho próprio, mão, prioridade, engajamento e respostas. As diferenças:
+
+- **Miasma (M):** uma energia só paga todas as cartas e ataques deles. Vem das cartas Miasma (2M) e Miasma Denso (3M) e do ganho passivo de 1M por turno. Não é magia humana: a Contramágica não anula cartas de monstro. O nome fica em `ENERGIA`, em `dados/monstros_db.gd`.
+- **Ficha própria:** vida, movimento e tamanho da mão variam por monstro. Quem anda em grupo tem mão menor, para o grupo não agir várias vezes mais que o herói.
+- **Agilidade:** soma na disputa de quem começa o turno, no lugar da Destreza.
+- **Armas naturais e traços:** a arma faz parte do corpo, e os traços estão sempre ativos.
+- As cartas de monstro não entram em baralho de jogador.
+
+| Monstro | Vida | Mover | Mão | Agilidade | Arma | Traços |
+|---|---:|---:|---:|---:|---|---|
+| Lobo Corrompido | 7 | 4 | 3 | 1 | Presas: 3 de dano, alcance 1, 2M | Matilha |
+| Goblin Lanceiro | 12 | 3 | 3 | 1 | Lança Torta: 3 de dano, alcance 2, 2M | Covarde |
+| Goblin Arqueiro | 10 | 3 | 3 | 1 | Arco de Tendão: 3 de dano, alcance 4, 2M | Covarde |
+| Esqueleto | 13 | 3 | 3 | 0 | Lâmina Óssea: 4 de dano, alcance 1, 3M | Só Ossos, Remontar |
+| Ogro | 37 | 3 | 4 | 0 | Clava de Tronco: 8 de dano, alcance 1, com diagonais, 5M | Brutamontes |
+| Dragão Jovem | 44 | 3 | 4 | 2 | Garras de Dragão: 5 de dano, alcance 1, com diagonais, 4M | Fúria |
+
+| Traço | Efeito |
+|---|---|
+| Matilha | Seus ataques com arma causam +2 de dano se outro aliado estiver ao lado do alvo. |
+| Covarde | Depois de acertar um ataque com arma, recua 1 casa sem gastar movimento. |
+| Só Ossos | Reduz 2 do dano físico. |
+| Remontar | Na primeira vez que cair no combate, volta com 5 de vida. |
+| Brutamontes | Seus ataques com arma empurram o alvo 1 casa. |
+| Fúria | Com metade da vida ou menos, causa +2 de dano e pode atacar com a arma uma vez a mais por turno. |
+
+No menu, o jogador monta o grupo com 1 a 4 monstros, iguais ou misturados, ou usa um encontro pronto. O mapa segue o monstro mais forte do grupo.
+
+**Encontros prontos** (o nível é o recomendado para o herói):
+
+| Nível | Encontro | Monstros | Mapa |
+|---|---|---|---|
+| 1 | Matilha Faminta | 3 Lobos Corrompidos | Clareira |
+| 2 | Emboscada Goblin | 2 Goblins Lanceiros e 1 Arqueiro | Clareira |
+| 3 | Cripta Aberta | 2 Esqueletos | Ruínas |
+| 4 | Ponte do Ogro | 1 Ogro | Ruínas |
+| 5 | Covil do Dragão | 1 Dragão Jovem | Covil |

@@ -11,8 +11,8 @@ const TIMES: Array[Color] = [Color("4a86d0"), Color("d0503f")]
 ## Tinta usada sobre pergaminho.
 const TINTA := Color("2e1d10")
 const TINTA_TITULO := Color("6e1a10")
-const VIGOR := {"F": Color("d9574a"), "D": Color("4caf6d"), "I": Color("5b8def")}
-const NOMES_VIGOR := {"F": "Força", "D": "Destreza", "I": "Inteligência"}
+const VIGOR := {"F": Color("d9574a"), "D": Color("4caf6d"), "I": Color("5b8def"), "M": Color("b04fc4")}
+const NOMES_VIGOR := {"F": "Força", "D": "Destreza", "I": "Inteligência", "M": MonstrosDB.ENERGIA}
 const SUBTIPOS := {
 	"esquiva": Color("4caf6d"), "movimento": Color("4caf6d"), "defesa": Color("c78a3b"),
 	"ataque": Color("d9574a"), "reacao": Color("e08a3c"), "analise": Color("5b8def"), "tatica": Color("8a6fd6"),
@@ -25,7 +25,7 @@ const NOMES := {
 	"vigor": "Vigor", "equipamento": "Equipamento",
 }
 ## Cor da moldura da carta: aço para o soldado, mana para o mago, bronze para truques.
-const MOLDURAS := {"soldado": Color("8f979f"), "mago": Color("7a5cb8"), "truque": Color("a87a3c")}
+const MOLDURAS := {"soldado": Color("8f979f"), "mago": Color("7a5cb8"), "truque": Color("a87a3c"), "monstro": Color("8a4468")}
 
 static var _fontes := {}
 

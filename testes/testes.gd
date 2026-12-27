@@ -1,7 +1,7 @@
 extends SceneTree
 ## Regras:   godot --headless --path <projeto> --script res://testes/testes.gd
 ## IA:       o mesmo comando seguido de "-- ia=0" (0 a 5)
-## Partidas: o mesmo comando seguido de "-- lote=0" (lotes 0 a 3, podem rodar em paralelo)
+## Partidas: o mesmo comando seguido de "-- lote=0" (lotes 0 a 3, e 4 com os monstros; podem rodar em paralelo)
 
 var falhas := 0
 var total := 0
@@ -85,7 +85,7 @@ func teste_estatisticas() -> void:
 		"evasao", "evasao", "evasao", "evasao", "contra_atacar"])
 	igual([e.vigor, e.truque, e.habilidade], [5, 4, 1], "conta por tipo")
 	igual(e.gera.F, 10, "vigor gerado")
-	igual(e.custa, {"F": 1, "D": 13, "I": 0}, "custo por tipo")
+	igual(e.custa, {"F": 1, "D": 13, "I": 0, "M": 0}, "custo por tipo")
 	ok(is_equal_approx(e.vigor_por_mao, 2.5), "vigor por mão")
 	ok(is_equal_approx(e.mao_sem_vigor, 1.0 / 252.0), "chance de mão sem vigor")
 	igual(Estatisticas.calcular([]).total, 0, "baralho vazio")
@@ -1068,6 +1068,146 @@ func teste_mago_nivel_4_e_5() -> void:
 	igual(c.personagens[1].vida, 23, "Ascensão vale para o Cajado: 5 + 2")
 
 
+## Personagem 0 contra monstros lado a lado, sem cartas e com 20 de cada vigor.
+func cena_monstros(ids: Array, casas: Array) -> Combate:
+	var c := Combate.new()
+	var configs := [{"nome": "A", "time": 0, "arma": "espada", "baralho": []}]
+	for id: String in ids:
+		configs.append(MonstrosDB.config(id).merged({"baralho": []}, true))
+	c.iniciar(configs, "clareira", 1)
+	c.mapa = Mapa.carregar("arena")
+	c.mapa.obstaculos.clear()
+	c.prioridade = 1
+	c.personagens[0].reserva = {"F": 20, "D": 20, "I": 20}
+	c.personagens[0].pos = Vector2i(4, 5)
+	for i in ids.size():
+		c.personagens[i + 1].pos = casas[i]
+		c.personagens[i + 1].reserva.M = 20
+	return c
+
+
+## Passa todas as respostas até alguém ter a prioridade.
+func resolver(c: Combate) -> void:
+	while not c.pilha.is_empty() and not c.acabou:
+		if c.em_escolha():
+			c.executar({"acao": "escolher", "i": 0})
+		elif c.em_descarte():
+			c.executar({"acao": "descartar", "cartas": []})
+		else:
+			c.executar({"acao": "passar"})
+
+
+func teste_monstros_dados() -> void:
+	for id: String in MonstrosDB.FICHAS:
+		var ficha: Dictionary = MonstrosDB.FICHAS[id]
+		var baralho := MonstrosDB.baralho(id)
+		var vigor := baralho.filter(func(c: String) -> bool: return Cartas.obter(c).tipo == "vigor").size()
+		ok(vigor >= baralho.size() * Balanceamento.VIGOR_MINIMO, id + ": energia suficiente")
+		for carta: String in baralho:
+			ok(Cartas.obter(carta).custo.keys().all(func(t: String) -> bool: return t == "M"), carta + " só usa a energia dos monstros")
+			ok(not Cartas.existe(carta), carta + " não entra em baralho de jogador")
+			ok(ResourceLoader.exists("res://arte/cartas/%s.svg" % carta), "arte de " + carta)
+		ok(ResourceLoader.exists("res://arte/cartas/%s.svg" % ficha.arma), "arte de " + ficha.arma)
+		ok(MonstrosDB.ARMAS[ficha.arma].modos.all(func(m: Dictionary) -> bool: return m.custo.keys() == ["M"]), id + ": arma usa a energia")
+		ok(ficha.tracos.all(func(t: String) -> bool: return MonstrosDB.TRACOS.has(t)), id + ": traços existem")
+	for id: String in MonstrosDB.ENCONTROS:
+		var grupo: Dictionary = MonstrosDB.ENCONTROS[id]
+		var m := Mapa.carregar(grupo.mapa)
+		ok(m.entradas[1].size() >= Balanceamento.TIME_MAXIMO and m.entradas[0].size() == 1, id + ": entradas no mapa")
+		var c := Combate.new()
+		c.iniciar([PersonagensDB.MODELOS.soldado_1.merged({"time": 0})] + MonstrosDB.configs(id), grupo.mapa, 3)
+		igual(c.personagens.size(), grupo.monstros.size() + 1, id + ": todos em campo")
+		igual(MonstrosDB.mapa_de(grupo.monstros), grupo.mapa, id + ": mapa pelo monstro mais forte")
+		igual(c.personagens[1].mao.size(), c.personagens[1].tamanho_mao, id + ": mão própria")
+
+
+func teste_monstros_grupo_livre() -> void:
+	var ids := ["lobo", "lobo", "ogro", "dragao"]
+	var c := Combate.new()
+	c.iniciar([PersonagensDB.MODELOS.soldado_5.merged({"time": 0})] + MonstrosDB.configs_de(ids), MonstrosDB.mapa_de(ids), 3)
+	igual(c.personagens.slice(1).map(func(p: Personagem) -> String: return p.nome), ["Lobo Corrompido 1", "Lobo Corrompido 2", "Ogro", "Dragão Jovem"], "grupo misto numerado")
+	var casas := {}
+	for p in c.personagens:
+		casas[p.pos] = true
+	igual(casas.size(), 5, "cada um em sua casa")
+
+
+func teste_monstros_tracos() -> void:
+	var c := cena_monstros(["lobo", "lobo"], [Vector2i(5, 5), Vector2i(9, 9)])
+	c.executar({"acao": "atacar", "p": 1, "modo": 0, "x": 0, "casa": Vector2i(4, 5)})
+	resolver(c)
+	igual([c.personagens[0].vida, c.personagens[1].reserva.M], [27, 18], "lobo sozinho: 3 de dano por 2 de Miasma")
+	c = cena_monstros(["lobo", "lobo"], [Vector2i(5, 5), Vector2i(3, 6)])
+	c.executar({"acao": "atacar", "p": 1, "modo": 0, "x": 0, "casa": Vector2i(4, 5)})
+	resolver(c)
+	igual(c.personagens[0].vida, 25, "matilha: +2")
+	c = cena_monstros(["goblin_lanceiro"], [Vector2i(5, 5)])
+	c.executar({"acao": "atacar", "p": 1, "modo": 0, "x": 0, "casa": Vector2i(4, 5)})
+	resolver(c)
+	igual([c.personagens[1].pos, c.personagens[1].movimento_disponivel(c.turno), c.prioridade], [Vector2i(6, 5), 3, 0], "covarde: recua de graça e passa a vez")
+	c = cena_monstros(["ogro"], [Vector2i(5, 5)])
+	c.executar({"acao": "atacar", "p": 1, "modo": 0, "x": 0, "casa": Vector2i(4, 5)})
+	resolver(c)
+	igual([c.personagens[0].vida, c.personagens[0].pos], [22, Vector2i(3, 5)], "brutamontes: empurra 1")
+	c = cena_monstros(["esqueleto"], [Vector2i(5, 5)])
+	c.prioridade = 0
+	c.personagens[1].vida = 3
+	c.executar({"acao": "atacar", "p": 0, "modo": 0, "x": 1, "casa": Vector2i(5, 5)})
+	resolver(c)
+	igual([c.personagens[1].vida, c.personagens[1].remontou, c.acabou], [5, true, false], "ossos (5 - 2 = 3) e remontar")
+	c.prioridade = 0
+	c._ferir(c.personagens[1], 9)
+	ok(c.acabou, "só remonta uma vez")
+	c = cena_monstros(["dragao"], [Vector2i(5, 5)])
+	c._ferir(c.personagens[1], 25)
+	for i in 2:
+		c.prioridade = 1
+		igual(c.executar({"acao": "atacar", "p": 1, "modo": 0, "x": 0, "casa": Vector2i(4, 5)}), "", "fúria: ataque %d" % (i + 1))
+		resolver(c)
+	igual(c.personagens[0].vida, 30 - 14, "fúria: 5 + 2, duas vezes")
+
+
+func teste_monstros_cartas() -> void:
+	var c := cena_monstros(["goblin_arqueiro"], [Vector2i(7, 5)])
+	c.personagens[1].mao = ["ponta_envenenada"] as Array[String]
+	c.executar({"acao": "atacar", "p": 1, "modo": 0, "x": 0, "casa": Vector2i(4, 5)})
+	igual(c.executar({"acao": "carta", "p": 1, "i": 0}), "", "veneno na flecha")
+	resolver(c)
+	ok(c.personagens[0].com_condicao("envenenado", c.turno), "envenenado")
+	for esperado: int in [25, 23, 23]:
+		for i in 2:
+			c.executar({"acao": "passar"})
+		resolver(c)
+		igual(c.personagens[0].vida, esperado, "veneno por dois finais de turno")
+	c = cena_monstros(["lobo", "lobo"], [Vector2i(7, 5), Vector2i(9, 9)])
+	c.personagens[1].mao = ["uivo", "bote"] as Array[String]
+	c.executar({"acao": "carta", "p": 1, "i": 0})
+	resolver(c)
+	igual(c.personagens[2].soma("dano_causado", c.turno), 1, "o uivo vale para o outro lobo")
+	c.prioridade = 1
+	igual(c.executar({"acao": "carta", "p": 1, "i": 0, "casa": Vector2i(5, 5)}), "", "bote")
+	igual(c.executar({"acao": "atacar", "p": 1, "modo": 0, "x": 0, "casa": Vector2i(4, 5)}), "", "morde ao chegar")
+	resolver(c)
+	igual(c.personagens[0].vida, 30 - 6, "3 + 2 casas + uivo")
+	c = cena_monstros(["esqueleto"], [Vector2i(5, 5)])
+	c.personagens[1].vida = 6
+	c.personagens[1].mao = ["toque_sepulcral"] as Array[String]
+	c.executar({"acao": "carta", "p": 1, "i": 0, "casa": Vector2i(4, 5)})
+	resolver(c)
+	igual([c.personagens[0].vida, c.personagens[1].vida], [27, 9], "toque sepulcral cura")
+	c = cena_monstros(["dragao"], [Vector2i(8, 5)])
+	c.personagens[0].mao = ["contramagica"] as Array[String]
+	c.personagens[1].mao = ["sopro_de_fogo"] as Array[String]
+	c.executar({"acao": "carta", "p": 1, "i": 0, "casa": Vector2i(7, 5)})
+	resolver(c)
+	igual(c.personagens[0].vida, 22, "sopro: 8, e não é magia humana para ser anulada")
+	c.prioridade = 0
+	c.personagens[0].mao = ["drenar_vigor"] as Array[String]
+	c.executar({"acao": "carta", "p": 0, "i": 0, "casa": Vector2i(8, 5)})
+	resolver(c)
+	igual([c.personagens[1].reserva.M, c.personagens[0].reserva.I], [11, 20], "drenar vigor tira Miasma e vira Inteligência")
+
+
 func teste_versoes_por_nivel() -> void:
 	igual(PersonagensDB.MODELOS.size(), PersonagensDB.ARQUETIPOS.size() * PersonagensDB.NIVEL_CRIACAO, "cada pronto tem uma versão por nível")
 	for id: String in PersonagensDB.ARQUETIPOS:
@@ -1279,6 +1419,7 @@ func partidas_aleatorias(lote: int) -> void:
 	var terminadas := 0
 	var turnos := 0
 	var modelos := PersonagensDB.ARQUETIPOS.keys()
+	var encontros := MonstrosDB.ENCONTROS.keys()
 	for n in range(lote * 40, lote * 40 + 40):
 		var a: Dictionary = PersonagensDB.MODELOS[PersonagensDB.id_modelo(modelos[n % modelos.size()], 1 + n % 5)].duplicate(true)
 		var b: Dictionary = PersonagensDB.MODELOS[PersonagensDB.id_modelo(modelos[(n * 5 + 3) % modelos.size()], 1 + n % 5)].duplicate(true)
@@ -1288,11 +1429,21 @@ func partidas_aleatorias(lote: int) -> void:
 		if n >= 80:
 			a.baralho = TruquesDB.CARTAS.keys() + HabilidadesDB.CARTAS.keys() + a.baralho
 			b.baralho = TruquesDB.CARTAS.keys() + HabilidadesDB.CARTAS.keys() + b.baralho
+		var configs: Array = [a, b]
+		var mapa := "arena"
+		# O lote 4 enfrenta os monstros. Metade deles leva todas as cartas de monstro.
+		if lote == 4:
+			var encontro: String = encontros[n % encontros.size()]
+			configs = [a] + MonstrosDB.configs(encontro)
+			mapa = MonstrosDB.ENCONTROS[encontro].mapa
+			if n % 2 == 0:
+				for i in range(1, configs.size()):
+					configs[i].baralho += MonstrosDB.CARTAS.keys()
 		var c := Combate.new()
-		c.iniciar([a, b], "arena", n)
+		c.iniciar(configs, mapa, n)
 		var sorteio := RandomNumberGenerator.new()
 		sorteio.seed = n
-		var tamanhos: Array[int] = [a.baralho.size(), b.baralho.size()]
+		var tamanhos := configs.map(func(x: Dictionary) -> int: return x.baralho.size())
 		for passo in 4000:
 			if c.acabou:
 				break

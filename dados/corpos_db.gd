@@ -70,11 +70,11 @@ static func protege(item: Dictionary, magico: bool) -> bool:
 
 ## Nome, custo de uso e descrição de um equipamento, para as telas.
 static func ficha(espaco: String, id: String) -> Dictionary:
-	var e: Dictionary = ESPACOS[espaco][id]
+	var e: Dictionary = ESPACOS[espaco].get(id, MonstrosDB.ARMAS.get(id, {}))
 	var texto := ""
 	match espaco:
 		"arma":
-			texto = "Dano base %d%s, alcance %d, %s." % [e.dano, " mágico" if e.get("magico", false) else "", e.alcance.alcance_max, "uma mão" if e.maos == 1 else "duas mãos"]
+			texto = "Dano base %d%s, alcance %d%s." % [e.dano, " mágico" if e.get("magico", false) else "", e.alcance.alcance_max, "" if MonstrosDB.ARMAS.has(id) else ", uma mão" if e.maos == 1 else ", duas mãos"]
 			for modo: Dictionary in e.modos:
 				texto += "\n%s: %s%s%s" % [modo.nome, Cartas.texto_custo(modo.custo, modo.get("x", "")), ", dano %d" % modo.dano if modo.get("dano", 0) > 0 else "", " (1/turno)" if modo.get("por_turno", false) else ""]
 		"armadura":

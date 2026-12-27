@@ -10,6 +10,10 @@ const VIGOR_PASSIVO := 1
 ## Parte mínima do baralho que deve ser de cartas de vigor.
 const VIGOR_MINIMO := 0.4
 const LENTIDAO := 2
+## Máximo de personagens em um time.
+const TIME_MAXIMO := 4
+## Vida perdida no fim de cada turno por quem está envenenado.
+const VENENO := 2
 ## Quanto o segundo golpe da Explosão de Vigor custa a menos.
 const DESCONTO_GOLPE_EXTRA := 2
 ## Dano a partir do qual a Emboscada atordoa.

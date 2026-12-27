@@ -55,7 +55,7 @@ func _abrir_preparacao() -> void:
 	_animando = false
 	_eventos.clear()
 	_preparacao = Preparacao.new()
-	_preparacao.pronto.connect(iniciar_partida)
+	_preparacao.pronto.connect(func(configs: Array, mapa: String) -> void: iniciar_partida(configs, -1, mapa))
 	_preparacao.editar.connect(_abrir_montagem)
 	_preparacao.ajustar_som.connect(_abrir_som)
 	add_child(_preparacao)
@@ -81,7 +81,7 @@ func _fechar_montagem() -> void:
 	_abrir_preparacao()
 
 
-func iniciar_partida(configs: Array, semente := -1) -> void:
+func iniciar_partida(configs: Array, semente := -1, mapa := "arena") -> void:
 	if _preparacao != null:
 		_preparacao.queue_free()
 		_preparacao = null
@@ -91,7 +91,7 @@ func iniciar_partida(configs: Array, semente := -1) -> void:
 	combate.registrado.connect(func(texto: String) -> void: _eventos.append({"t": "texto", "texto": texto}))
 	combate.ocorreu.connect(func(e: Dictionary) -> void: _eventos.append(e))
 	combate.mudou.connect(_ao_mudar)
-	combate.iniciar(configs, "arena", semente)
+	combate.iniciar(configs, mapa, semente)
 	ia = IA.criar(1) if configs[1].get("ia", false) else null
 	_tabuleiro.preparar(combate.mapa, combate.personagens, configs.map(func(c: Dictionary) -> String: return c.get("classe", "soldado")))
 	_eventos.append({"t": "turno", "turno": 1, "time": combate.prioridade})
@@ -267,7 +267,7 @@ func _animar_eventos() -> void:
 				await _tabuleiro.tocar(e)
 			_:
 				await _tabuleiro.tocar(e)
-				if e.t in ["dano", "cura", "quebra", "condicao"]:
+				if e.t in ["dano", "cura", "quebra", "condicao", "remontar", "furia"]:
 					_atualizar_painel(e.p.time)
 
 
@@ -377,7 +377,8 @@ func _concluir() -> void:
 			titulo = "Derrota..." if combate.vencedor == ia.time else "Vitória!"
 		Som.tocar("derrota" if titulo == "Derrota..." else "vitoria", 0.0)
 		if combate.vencedor != Combate.EMPATE:
-			_tabuleiro.comemorar(combate.do_time(combate.vencedor)[0])
+			for p in combate.do_time(combate.vencedor):
+				_tabuleiro.comemorar(p)
 		_perguntar(titulo, ["Nova partida"], func(_i: int) -> void: _abrir_preparacao(), false)
 	elif combate.em_escolha():
 		var escolher := func(i: int) -> void: _enviar({"acao": "escolher", "i": i})
@@ -405,9 +406,62 @@ func _atualizar() -> void:
 
 func _atualizar_painel(lado: int) -> void:
 	_limpar(_paineis[lado])
-	for p in combate.personagens:
-		if p.time == lado:
+	var grupo := combate.personagens.filter(func(p: Personagem) -> bool: return p.time == lado)
+	for p: Personagem in grupo:
+		if grupo.size() > 1:
+			_mostrar_resumido(_paineis[lado], p)
+		else:
 			_mostrar_personagem(_paineis[lado], p)
+
+
+## Versão curta do painel, para caber um grupo inteiro.
+func _mostrar_resumido(painel: VBoxContainer, p: Personagem) -> void:
+	var linha := HBoxContainer.new()
+	linha.add_theme_constant_override("separation", 8)
+	linha.tooltip_text = _texto_monstro(p)
+	painel.add_child(linha)
+	var moldura := PanelContainer.new()
+	moldura.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	moldura.add_theme_stylebox_override("panel", Estilo.caixa(Color("c8ab78"), Estilo.TIMES[p.time], 2, 2, 2))
+	moldura.add_child(Estilo.imagem(_tabuleiro.peca_de(p).retrato, Vector2(48, 58)))
+	linha.add_child(moldura)
+	var dados := VBoxContainer.new()
+	dados.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dados.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dados.add_theme_constant_override("separation", 3)
+	linha.add_child(dados)
+	var nome := Estilo.titulo(p.nome, 14)
+	nome.clip_text = true
+	dados.add_child(nome)
+	if not p.vivo():
+		dados.add_child(Estilo.rotulo("Derrotado", 13, Estilo.APAGADO))
+		linha.modulate = Color(0.6, 0.55, 0.55, 0.75)
+		return
+	dados.add_child(_barra_vida(p, 16))
+	var numeros := HBoxContainer.new()
+	numeros.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	numeros.add_theme_constant_override("separation", 8)
+	dados.add_child(numeros)
+	for tipo: String in _tipos_vigor(p):
+		numeros.add_child(Gema.criar(tipo, str(p.reserva[tipo]), 24))
+	numeros.add_child(Estilo.rotulo("Mover %d   Mão %d" % [p.movimento_disponivel(combate.turno), p.mao.size()], 12, Estilo.APAGADO))
+	var condicoes := p.condicoes.keys().filter(func(c: String) -> bool: return p.com_condicao(c, combate.turno))
+	if not condicoes.is_empty():
+		dados.add_child(Estilo.rotulo(", ".join(condicoes).capitalize(), 12, Color("cbb3ff")))
+
+
+func _tipos_vigor(p: Personagem) -> Array:
+	return p.reserva.keys() if p.monstro == "" else ["M"]
+
+
+## Arma e traços do monstro, para as dicas.
+func _texto_monstro(p: Personagem) -> String:
+	if p.monstro == "":
+		return p.nome
+	var texto := "%s\n%s" % [CorposDB.ficha("arma", p.arma).nome, CorposDB.ficha("arma", p.arma).texto]
+	for id: String in MonstrosDB.FICHAS[p.monstro].tracos:
+		texto += "\n%s: %s" % [MonstrosDB.TRACOS[id].nome, MonstrosDB.TRACOS[id].texto]
+	return texto
 
 
 func _mostrar_personagem(painel: VBoxContainer, p: Personagem) -> void:
@@ -428,27 +482,12 @@ func _mostrar_personagem(painel: VBoxContainer, p: Personagem) -> void:
 	nome.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	dados.add_child(nome)
 	dados.add_child(Estilo.rotulo("Time %s, nível %d" % [Combate.NOMES_TIME[p.time], p.nivel], 12, Estilo.TIMES[p.time].lightened(0.25)))
-	var vida := ProgressBar.new()
-	vida.max_value = p.vida_max
-	vida.value = p.vida
-	vida.show_percentage = false
-	vida.custom_minimum_size.y = 20
-	vida.add_theme_stylebox_override("background", Estilo.caixa(Color("120b07"), Color("7a5c30"), 1, 0, 2))
-	vida.add_theme_stylebox_override("fill", Estilo.caixa(Estilo.cor_vida(float(p.vida) / p.vida_max).darkened(0.15), Color(1, 1, 1, 0.25), 1, 0, 2))
-	var numero := Estilo.rotulo("%d / %d" % [p.vida, p.vida_max], 13)
-	numero.add_theme_font_override("font", Estilo.fonte_numero())
-	numero.add_theme_constant_override("outline_size", 4)
-	numero.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
-	numero.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	numero.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	numero.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	vida.add_child(numero)
-	dados.add_child(vida)
+	dados.add_child(_barra_vida(p, 20))
 
 	var vigor := HBoxContainer.new()
 	vigor.alignment = BoxContainer.ALIGNMENT_CENTER
 	vigor.add_theme_constant_override("separation", 20)
-	for tipo: String in p.reserva:
+	for tipo: String in _tipos_vigor(p):
 		var gema := Gema.criar(tipo, str(p.reserva[tipo]), 44)
 		gema.tooltip_text = "%s na reserva: %d" % [Estilo.NOMES_VIGOR[tipo], p.reserva[tipo]]
 		gema.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -475,6 +514,12 @@ func _mostrar_personagem(painel: VBoxContainer, p: Personagem) -> void:
 		itens.add_child(_miniatura(item.id, "%s\n%s" % [item.nome, item.texto], Estilo.MOLDURAS.soldado))
 	for id in p.melhorias:
 		itens.add_child(_miniatura(id, "%s (melhoria ativa)\n%s" % [Cartas.nome(id), Cartas.obter(id).texto], Estilo.DESTAQUE))
+	if p.monstro != "":
+		for id: String in MonstrosDB.FICHAS[p.monstro].tracos:
+			var traco := Estilo.selo(MonstrosDB.TRACOS[id].nome + (" ativa" if id == "furia" and p.furioso else ""), Estilo.MOLDURAS.monstro)
+			traco.mouse_filter = Control.MOUSE_FILTER_PASS
+			traco.tooltip_text = MonstrosDB.TRACOS[id].texto
+			itens.add_child(traco)
 	for condicao: String in p.condicoes:
 		if not p.com_condicao(condicao, combate.turno):
 			continue
@@ -485,6 +530,26 @@ func _mostrar_personagem(painel: VBoxContainer, p: Personagem) -> void:
 	for efeito: Dictionary in p.temps:
 		if efeito.chave in ["emboscada", "forca_interior", "sem_forca"] and efeito.ate >= combate.turno:
 			painel.add_child(_aviso_efeito({"emboscada": "De emboscada", "forca_interior": "Força Interior (+%d)" % efeito.valor, "sem_forca": "Sem pagar Força"}[efeito.chave], efeito.ate, Color("d9574a")))
+
+
+func _barra_vida(p: Personagem, alto: float) -> ProgressBar:
+	var vida := ProgressBar.new()
+	vida.max_value = p.vida_max
+	vida.value = p.vida
+	vida.show_percentage = false
+	vida.custom_minimum_size.y = alto
+	vida.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vida.add_theme_stylebox_override("background", Estilo.caixa(Color("120b07"), Color("7a5c30"), 1, 0, 2))
+	vida.add_theme_stylebox_override("fill", Estilo.caixa(Estilo.cor_vida(float(p.vida) / p.vida_max).darkened(0.15), Color(1, 1, 1, 0.25), 1, 0, 2))
+	var numero := Estilo.rotulo("%d / %d" % [p.vida, p.vida_max], 13)
+	numero.add_theme_font_override("font", Estilo.fonte_numero())
+	numero.add_theme_constant_override("outline_size", 4)
+	numero.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	numero.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	numero.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	numero.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	vida.add_child(numero)
+	return vida
 
 
 func _aviso_efeito(nome: String, ate: int, cor: Color) -> Control:
@@ -804,7 +869,7 @@ func _texto_mover() -> String:
 	var custos := combate.casas_movimento(ativo)
 	if custos.has(_tabuleiro.apontada):
 		for inimigo in combate.saidas_do_alcance(ativo, combate.caminho_ate(ativo, _tabuleiro.apontada, custos)):
-			if _tabuleiro.peca_de(inimigo).classe == "soldado":
+			if _tabuleiro.peca_de(inimigo).classe == "soldado" or inimigo.monstro == "dragao":
 				return "Cuidado: este caminho sai do alcance de %s, que pode reagir." % inimigo.nome
 	return "Escolha uma casa para mover %s.%s" % [ativo.nome, " As douradas engajam o inimigo." if not _tabuleiro.area.is_empty() else ""]
 
