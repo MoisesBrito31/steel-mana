@@ -115,6 +115,86 @@ func teste_campanha_mercado_e_baralho() -> void:
 		igual(Campanha.recusas_baralho(m, m.baralho), PackedStringArray(), "baralho pronto válido na campanha: " + id)
 
 
+func teste_campanha_salarios() -> void:
+	var c := Campanha.nova(3)
+	var h: Dictionary = c.candidatos[0]
+	var g: Dictionary = c.candidatos[1]
+	c.ouro = 5000
+	c.contratar(h.id)
+	igual(h.salario, Campanha.salario_de(h), "contratado no começo da semana, recebe por ela inteira")
+	for i in 4:
+		c.passar_dia()
+	c.herois.append(g)
+	c.candidatos.erase(g)
+	g.salario = c.salario_proporcional(g)
+	igual([c.dias_ate_pagamento(), g.salario], [3, ceili(Campanha.salario_de(g) * 3 / 7.0)], "quem chega no meio recebe pelos dias que faltam")
+	var combinado: int = h.salario
+	h.nivel = 2
+	var carta: String = c.licoes(h)[0]
+	h.habilidades.append(carta)
+	igual(h.salario, combinado, "o que muda na semana não mexe no valor combinado")
+	c.passar_dia()
+	c.passar_dia()
+	igual([c.ouro, c.folha], [5000 - h.preco, {}], "antes do sétimo dia não se paga")
+	c.passar_dia()
+	igual(c.ouro, 5000 - h.preco - combinado - ceili(Campanha.salario_de(g) * 3 / 7.0), "no sétimo dia, paga o combinado")
+	igual([c.dia, c.folha.pagos.size()], [8, 2], "a folha conta o que foi pago")
+	ok(h.salario > combinado and h.salario == Campanha.salario_de(h) and g.salario == Campanha.salario_de(g), "e reajusta para o próximo")
+	# Falta de pagamento.
+	c.ouro = h.salario
+	for i in 7:
+		c.passar_dia()
+	igual([c.ouro, h.atraso, g.atraso], [0, 0, Campanha.salario_de(g)], "paga quem dá e deve ao resto")
+	ok(c.pronto(h) and not c.pronto(g) and c.treinar(g.id) != "", "sem salário, não treina nem parte")
+	igual(c.custo_dispensa(g), c.multa(g) + g.atraso, "a dispensa quita o que se deve")
+	ok(c.pagar_atraso(g.id) != "", "sem ouro, não quita")
+	c.ouro = g.atraso
+	igual(c.pagar_atraso(g.id), "", "quita depois")
+	ok(c.pronto(g) and c.ouro == 0, "e volta ao trabalho")
+	for i in 7:
+		c.passar_dia()
+	igual(c.herois.size(), 2, "a primeira falta não manda ninguém embora")
+	c.expedicao = {"grupo": [h.id]}
+	c.dia += 6
+	c.passar_dia()
+	igual([c.herois, c.folha.sairam], [[h], [g.nome]], "a segunda manda, mas não no meio de uma expedição")
+	c.expedicao = {}
+	c.dia += 6
+	c.passar_dia()
+	ok(c.herois.is_empty(), "de volta à cidade, também vai")
+
+
+func teste_campanha_truques_e_vigor() -> void:
+	var c := Campanha.nova(3)
+	c.ouro = 1000
+	var h := c._criar_candidato(1, "soldado")
+	h.baralho = ["vigor_soldado_1_puro", "vigor_forca", "vigor_forca", "vigor_forca", "golpe_oportuno", "posicao_ofensiva"]
+	h.habilidades = ["golpe_oportuno", "posicao_ofensiva"]
+	c.herois.append(h)
+	var acoes := ["golpe_oportuno", "posicao_ofensiva"]
+	ok(c.montar(h.id, h.baralho.slice(0, 5) + ["evasao"]) != "", "truque não aprendido não entra")
+	ok("evasao" in c.licoes(h) and not "posicao_ofensiva" in c.licoes(h), "os truques estão entre as lições")
+	igual(c.aprender(h.id, "evasao"), "", "aprender truque")
+	igual(c.ouro, 1000 - CampanhaDB.LICAO_TRUQUE, "o truque é pago")
+	c.passar_dia()
+	igual(c.montar(h.id, h.baralho.slice(0, 5) + ["evasao"]), "", "depois de aprendido, entra de graça")
+	igual(c.montar(h.id, h.baralho.slice(0, 4) + acoes), "", "e sai de graça")
+	ok(c.montar(h.id, h.baralho + ["vigor_forca"]) != "" and c.montar(h.id, h.baralho.slice(1)) != "", "a montagem não muda o vigor")
+	var antes := c.ouro
+	ok(c.treinar_vigor(h.id, h.baralho.slice(0, 4)) != "", "treino sem mudança é recusado")
+	ok(c.treinar_vigor(h.id, ["vigor_forca", "vigor_forca"]) != "" and c.ouro == antes, "nem o que deixa o baralho inválido")
+	ok(c.treinar_vigor(h.id, ["vigor_mago_1_puro", "vigor_forca", "vigor_forca", "vigor_forca"]) != "", "nem vigor de outra classe")
+	var novas := ["vigor_soldado_1_puro", "vigor_forca", "vigor_forca", "vigor_destreza", "vigor_destreza"]
+	igual(Campanha.custo_vigor(h, novas), 3 * CampanhaDB.VIGOR_COMUM, "duas postas e uma tirada")
+	igual(Campanha.custo_vigor(h, ["vigor_soldado_1_misto", "vigor_forca", "vigor_forca", "vigor_forca"]), CampanhaDB.VIGOR_MELHORIA, "trocar a melhoria")
+	igual(Campanha.custo_vigor(h, ["vigor_soldado_1_puro", "vigor_soldado_2_puro", "vigor_forca", "vigor_forca"]), 2 * CampanhaDB.VIGOR_MELHORIA, "a melhoria já inclui tirar uma comum")
+	igual(c.treinar_vigor(h.id, novas), "", "treinar vigor")
+	igual([c.ouro, h.baralho], [antes - 3 * CampanhaDB.VIGOR_COMUM, novas + acoes], "é pago e muda o baralho")
+	ok(not c.pronto(h), "e toma o dia")
+	c.passar_dia()
+	ok(c.pronto(h), "só um dia")
+
+
 func _expedicao(semente: int) -> Campanha:
 	var c := Campanha.nova(semente)
 	for i in 3:
@@ -215,6 +295,10 @@ func teste_campanha_arquivos() -> void:
 	velha.ouro = 123
 	for h: Dictionary in velha.candidatos:
 		h.erase("fadigas")
+		h.erase("salario")
+		h.erase("atraso")
+		h.habilidades = h.habilidades.filter(func(id: String) -> bool: return Cartas.obter(id).tipo == "habilidade")
+	velha.erase("folha")
 	var arquivo := FileAccess.open(Campanha.antiga, FileAccess.WRITE)
 	arquivo.store_string(JSON.stringify(velha))
 	arquivo.close()
@@ -222,6 +306,8 @@ func teste_campanha_arquivos() -> void:
 	ok(not FileAccess.file_exists(Campanha.antiga), "e muda de lugar uma vez só")
 	d = Campanha.carregar("campanha_3.json")
 	igual([d.ouro, d.nome, d.candidatos[0].fadigas], [123, "Campanha", 0], "a antiga abre com os campos novos")
+	for h: Dictionary in d.candidatos:
+		ok(h.atraso == 0 and h.salario > 0 and Campanha.recusas_baralho(h, h.baralho).is_empty(), "e quem já usava um truque continua sabendo")
 	c.expedicao.combate = {}
 	c.expedicao.andares[0] = [{"tipo": "tesouro", "aberta": false}, {"tipo": "encontro", "aberta": false}]
 	c.revelar(0)

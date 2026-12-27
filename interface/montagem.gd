@@ -95,15 +95,23 @@ func _ready() -> void:
 	if _na_campanha:
 		_ids = _ids.filter(func(id: String) -> bool:
 			var carta := Cartas.obter(id)
-			return carta.get("classe", config.classe) == config.classe and (carta.tipo != "habilidade" or id in config.habilidades))
+			return carta.get("classe", config.classe) == config.classe and (carta.tipo == "vigor" or id in config.habilidades))
 	var colunas := HBoxContainer.new()
 	colunas.add_theme_constant_override("separation", 10)
 	add_child(colunas)
 	_criar_catalogo(colunas)
 	_criar_lateral(colunas)
+	for b in _botoes_filtro:
+		if _na_campanha and b.get_meta("filtro") == ["origem", "vigor"]:
+			b.visible = false
 	_filtrar_classe()
 	_filtrar()
 	_atualizar()
+
+
+## Na campanha, o vigor só muda no Centro de Treinamento.
+func _fixa(id: String) -> bool:
+	return _na_campanha and Cartas.obter(id).tipo == "vigor"
 
 
 func _draw() -> void:
@@ -247,6 +255,8 @@ func _ordenar(lista: Array, chave: Callable) -> void:
 
 
 func _passa(id: String) -> bool:
+	if _fixa(id):
+		return false
 	var carta := Cartas.obter(id)
 	var f := _filtros
 	# Vigor melhorado é escolhido nos espaços ao lado.
@@ -328,6 +338,7 @@ func _criar_contador(pai: Control, id: String, lado: int) -> Label:
 	for b: Button in [menos, mais]:
 		b.custom_minimum_size = Vector2(lado, lado)
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		b.visible = not _fixa(id)
 		for estado: String in ["normal", "hover", "pressed", "disabled"]:
 			var s: StyleBox = Estilo.madeira(2, {"hover": Color(1.35, 1.25, 1.1), "pressed": Color(0.68, 0.64, 0.6), "disabled": Color(0.5, 0.5, 0.5, 0.6)}.get(estado, Color.WHITE))
 			b.add_theme_stylebox_override(estado, s)
@@ -610,9 +621,9 @@ func _atualizar_melhorias() -> void:
 		_esvaziar(b)
 		var id := _melhorias[i]
 		var aberto: bool = i < int(_nivel.value)
-		b.disabled = not aberto and id == ""
+		b.disabled = _na_campanha or not aberto and id == ""
 		b.set_pressed_no_signal(i == _melhoria_aberta)
-		b.tooltip_text = "Melhoria do nível %d: %s" % [i + 1, Cartas.nome(id) if id != "" else "clique para escolher." if aberto else "liberada no nível %d." % (i + 1)]
+		b.tooltip_text = "Melhoria do nível %d: %s" % [i + 1, Cartas.nome(id) if id != "" else "escolha no Centro de Treinamento." if _na_campanha and aberto else "clique para escolher." if aberto else "liberada no nível %d." % (i + 1)]
 		var centro := CenterContainer.new()
 		centro.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(centro)
@@ -695,7 +706,7 @@ func _criar_lateral(pai: Control) -> void:
 	linha = _linha(coluna)
 	linha.visible = not _na_campanha
 	if _na_campanha:
-		coluna.add_child(Estilo.rotulo("%s, nível %d" % [config.estilo, config.nivel], 14, Estilo.APAGADO))
+		coluna.add_child(Estilo.rotulo("%s, nível %d\nVigor e cartas novas: no Centro de Treinamento." % [config.estilo, config.nivel], 14, Estilo.APAGADO))
 	linha.add_child(Estilo.rotulo("Classe", 14))
 	var grupo := ButtonGroup.new()
 	for classe in PersonagensDB.CLASSES:
@@ -829,6 +840,8 @@ func _criar_linha(id: String) -> Control:
 
 
 func _mudar(id: String, quanto: int) -> void:
+	if _fixa(id):
+		return
 	var antes: int = quantidades.get(id, 0)
 	var limite := _limite(id)
 	if quanto > 0 and antes >= limite:

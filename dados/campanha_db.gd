@@ -23,7 +23,19 @@ const NIVEL_MAXIMO := 5
 ## Aprender uma habilidade: base mais um valor por nível da carta.
 const LICAO_BASE := 30
 const LICAO := 25
+const LICAO_TRUQUE := 40
 const DIAS_LICAO := 1
+## Treino de vigor: por carta comum posta ou tirada, e por melhoria, vezes o grau dela.
+## A melhoria já inclui a retirada de uma carta comum.
+const VIGOR_COMUM := 20
+const VIGOR_MELHORIA := 40
+const DIAS_VIGOR := 1
+
+## Salário por nível, mais um tanto por nível de cada habilidade aprendida e por truque.
+const DIAS_SALARIO := 7
+const SALARIO: Array[int] = [25, 45, 70, 100, 140]
+const SALARIO_HABILIDADE := 4
+const SALARIO_TRUQUE := 3
 ## O mercado paga esta parte do preço por equipamento usado.
 const REVENDA := 0.4
 

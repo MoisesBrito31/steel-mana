@@ -1,8 +1,8 @@
 # Steel & Mana: campanha
 
-**Versão 1.1.** Primeira base jogável. Os números ficam em `dados/campanha_db.gd`.
+**Versão 1.2.** Primeira base jogável. Os números ficam em `dados/campanha_db.gd`.
 
-O jogador é o gestor de uma equipe de aventureiros. O dinheiro move tudo: contratar, equipar, treinar e curar custam ouro, e o ouro vem do que se vende na cidade. **Combate não dá experiência, só itens.**
+O jogador é o gestor de uma equipe de aventureiros. O dinheiro move tudo: contratar, pagar salários, equipar, treinar e curar custam ouro, e o ouro vem do que se vende na cidade. **Combate não dá experiência, só itens.**
 
 ## 1. Ciclo
 
@@ -18,7 +18,7 @@ O tempo é contado em dias. Cada viagem, de ida ou de volta, leva 1 dia, e na ci
 |---|---|
 | Guilda | Contratar, equipar, montar o baralho e dispensar |
 | Mercado | Vender itens e equipamentos, e comprar equipamentos |
-| Centro de Treinamento | Subir de nível ou aprender uma habilidade |
+| Centro de Treinamento | Subir de nível, aprender habilidades e truques, e mudar o vigor do baralho |
 | Enfermaria | Tratar quem caiu |
 | Portão | Mapa da região |
 
@@ -34,6 +34,19 @@ São 4 candidatos, trocados a cada 3 dias. Dois deles são sempre de nível 1, u
 
 Ao contrato se somam 40% do valor do equipamento. A equipe tem até 8 aventureiros. Dispensar custa uma multa de 25% do contrato, e a pessoa leva o que está usando.
 
+**Salários:** a cada 7 dias (dias 8, 15, 22...) a guilda paga todos. O salário de uma semana é a soma de:
+
+| Parte | Nível 1 | 2 | 3 | 4 | 5 |
+|---|---:|---:|---:|---:|---:|
+| Base | 25 | 45 | 70 | 100 | 140 |
+
+- 4 x nível da carta, por habilidade no arsenal, esteja ou não no baralho.
+- 3 por truque no arsenal.
+
+O valor é combinado com uma semana de antecedência: no dia do pagamento paga-se o que estava combinado, e só então ele é reajustado pelo nível e arsenal do momento, para valer no pagamento seguinte. Quem é contratado no meio da semana recebe, na primeira vez, só pelos dias que faltavam.
+
+**Se faltar ouro**, paga-se quem der, na ordem da equipe. Quem não recebeu fica parado, sem treinar nem partir em expedição, até o atraso ser pago na Guilda. Se faltar de novo no pagamento seguinte, vai embora com o que está usando, a não ser que esteja em uma expedição. Dispensar alguém também exige pagar o atraso.
+
 Ninguém fica desarmado: a arma só pode ser trocada por outra.
 
 ### 2.2. Mercado
@@ -46,8 +59,13 @@ Itens são vendidos pelo valor deles; equipamentos usados, por 40% do preço.
 |---|---|---:|
 | Subir de nível, até o 5 | 90 x nível atual | 2 |
 | Aprender uma habilidade | 30 + 25 x nível da carta | 1 |
+| Aprender um truque | 40 | 1 |
+| Vigor: cada carta comum posta ou tirada | 20 | 1 no total |
+| Vigor: cada melhoria posta, já com a retirada de uma comum | 40 x grau | 1 no total |
 
-Só dá para aprender habilidades da própria classe, até o nível do aventureiro. A carta entra no arsenal e pode ser posta no baralho. Truques e vigor são livres, como nas partidas avulsas.
+Só dá para aprender habilidades da própria classe, até o nível do aventureiro. A carta entra no arsenal e pode ser posta no baralho. Cada aventureiro chega sabendo os truques e habilidades do próprio baralho.
+
+O treino de vigor junta quantas mudanças o jogador quiser em um só dia. **De graça, só se trocam as cartas de ação do arsenal e o equipamento**; o vigor não muda na montagem do baralho.
 
 **Na campanha, todos os limites de construção do baralho são obrigatórios**, inclusive os que nas partidas avulsas só geram aviso.
 

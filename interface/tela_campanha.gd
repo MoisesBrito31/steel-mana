@@ -97,7 +97,11 @@ func atualizar() -> void:
 	else:
 		tela = Regiao.criar(self)
 	trocar(tela)
-	if relatorio.is_empty() and campanha.faliu():
+	if not relatorio.is_empty():
+		return
+	if not campanha.folha.is_empty():
+		_mostrar_folha()
+	elif campanha.faliu():
 		_mostrar_falencia()
 
 
@@ -105,6 +109,8 @@ func atualizar_topo() -> void:
 	_dia.text = "Dia %d" % campanha.dia
 	_ouro.text = str(campanha.ouro)
 	_equipe.text = "Equipe %d de %d      Selados %d" % [campanha.herois.size(), CampanhaDB.HEROIS_MAXIMO, campanha.selados]
+	if not campanha.herois.is_empty():
+		_equipe.text += "      Salários: %d no dia %d" % [campanha.total_salarios(), campanha.dia + campanha.dias_ate_pagamento()]
 	_passar.visible = campanha.expedicao.is_empty()
 
 
@@ -201,6 +207,28 @@ func recomecar() -> void:
 func _mostrar_falencia() -> void:
 	perguntar("Falência", "Não resta ninguém de pé, nem ouro para curar ou contratar. A guilda fechou as portas no dia %d, com %d %s." % [campanha.dia,
 		campanha.selados, "calabouço selado" if campanha.selados == 1 else "calabouços selados"], [["Nova campanha", recomecar], ["Menu principal", func() -> void: sair.emit()]])
+
+
+## Há algo para o jogador ler antes de a viagem continuar.
+func esperando() -> bool:
+	return not relatorio.is_empty() or not campanha.folha.is_empty()
+
+
+func _mostrar_folha() -> void:
+	var f := campanha.folha
+	var lista := func(pares: Array) -> String: return juntar(pares.map(func(p: Array) -> String: return "%s (%d)" % [p[0], p[1]]))
+	var textos: PackedStringArray = []
+	if not f.pagos.is_empty():
+		textos.append("A guilda pagou %d de ouro: %s." % [f.pagos.reduce(func(t: int, p: Array) -> int: return t + p[1], 0), lista.call(f.pagos)])
+	if not f.devem.is_empty():
+		textos.append("Faltou ouro para %s. Sem receber, ninguém treina nem parte em expedição. Se faltar de novo no próximo pagamento, vão embora." % lista.call(f.devem))
+	if not f.sairam.is_empty():
+		textos.append(("%s cansou de esperar e deixou a guilda." if f.sairam.size() == 1 else "%s cansaram de esperar e deixaram a guilda.") % juntar(f.sairam))
+	if not campanha.herois.is_empty():
+		textos.append("Salários reajustados. Próximo pagamento, no dia %d: %d de ouro." % [f.dia + CampanhaDB.DIAS_SALARIO, campanha.total_salarios()])
+	perguntar("Dia de pagamento", "\n\n".join(textos), [["Continuar", func() -> void:
+		campanha.folha = {}
+		atualizar()]])
 
 
 func _mostrar_relatorio() -> void:

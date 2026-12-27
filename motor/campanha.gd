@@ -6,7 +6,9 @@ extends RefCounted
 static var pasta := "user://campanhas"
 static var antiga := "user://campanha.json"
 const VERSAO := 1
-const CAMPOS: Array[String] = ["nome", "dia", "ouro", "herois", "candidatos", "deposito", "calaboucos", "expedicao", "proximo_id", "selados", "maior_selado"]
+const CAMPOS: Array[String] = ["nome", "dia", "ouro", "herois", "candidatos", "deposito", "calaboucos", "expedicao", "proximo_id", "selados", "maior_selado", "folha"]
+## Campos que as primeiras campanhas guardadas não tinham.
+const OPCIONAIS: Array[String] = ["nome", "folha"]
 
 var rng := RandomNumberGenerator.new()
 ## Onde esta campanha é guardada, dentro da pasta. Escolhido na primeira vez.
@@ -14,9 +16,11 @@ var arquivo := ""
 var nome := "Campanha"
 var dia := 1
 var ouro := CampanhaDB.OURO_INICIAL
-## {id, nome, estilo, classe, nivel, baralho, habilidades, arma, armadura, escudo, vida, fadigas, caido, ocupado, preco}
+## {id, nome, estilo, classe, nivel, baralho, habilidades, arma, armadura, escudo, vida, fadigas, caido, ocupado, preco, salario, atraso}
+## habilidades: o arsenal, com habilidades e truques aprendidos.
+## salario: valor já combinado para o próximo pagamento. atraso: o que ficou sem pagar.
 ## fadigas: cartas de Fadiga no baralho, só durante a expedição.
-## ocupado: {} ou {tipo: "cura" | "nivel" | "carta", dias, carta}
+## ocupado: {} ou {tipo: "cura" | "nivel" | "carta" | "vigor", dias, carta}
 var herois: Array = []
 var candidatos: Array = []
 ## Itens e equipamentos guardados na cidade: id -> quantidade.
@@ -30,6 +34,8 @@ var expedicao := {}
 var proximo_id := 1
 var selados := 0
 var maior_selado := 0
+## Último pagamento, até o jogador ler: {} ou {dia, pagos, devem, sairam}. pagos e devem: [[nome, valor], ...].
+var folha := {}
 
 
 static func nova(semente := -1) -> Campanha:
@@ -85,7 +91,7 @@ static func _ler(nome_arquivo: String) -> Dictionary:
 	if json.parse(FileAccess.get_file_as_string(pasta.path_join(nome_arquivo))) != OK or not json.data is Dictionary:
 		return {}
 	var d: Dictionary = _inteiros(json.data)
-	if d.get("versao", 0) != VERSAO or CAMPOS.any(func(campo: String) -> bool: return campo != "nome" and not d.has(campo)):
+	if d.get("versao", 0) != VERSAO or CAMPOS.any(func(campo: String) -> bool: return not campo in OPCIONAIS and not d.has(campo)):
 		return {}
 	return d
 
@@ -102,6 +108,13 @@ static func carregar(nome_arquivo: String) -> Campanha:
 	# Campanhas guardadas antes de a Fadiga durar a expedição.
 	for h: Dictionary in c.herois + c.candidatos:
 		h.get_or_add("fadigas", 0)
+		# E antes dos salários, quando todo truque era livre: ficam os que estão no baralho.
+		if not h.has("salario"):
+			for id: String in h.baralho:
+				if Cartas.obter(id).tipo == "truque" and not id in h.habilidades:
+					h.habilidades.append(id)
+			h.atraso = 0
+			h.salario = c.salario_proporcional(h)
 	return c
 
 
@@ -154,7 +167,7 @@ func calabouco(id: int) -> Dictionary:
 
 
 func pronto(h: Dictionary) -> bool:
-	return not h.caido and h.ocupado.is_empty() and not em_expedicao(h)
+	return not h.caido and h.ocupado.is_empty() and h.atraso == 0 and not em_expedicao(h)
 
 
 func em_expedicao(h: Dictionary) -> bool:
@@ -169,8 +182,9 @@ func situacao(h: Dictionary) -> String:
 		match h.ocupado.tipo:
 			"cura": return "Na enfermaria (%s)" % quanto
 			"nivel": return "Treinando (%s)" % quanto
+			"vigor": return "Treinando vigor (%s)" % quanto
 			"carta": return "Aprendendo %s (%s)" % [Cartas.nome(h.ocupado.carta), quanto]
-	return "Fora de combate" if h.caido else "À disposição"
+	return "Fora de combate" if h.caido else "Parado: espera o salário" if h.atraso > 0 else "À disposição"
 
 
 func custo_cura(h: Dictionary) -> int:
@@ -181,19 +195,74 @@ func multa(h: Dictionary) -> int:
 	return ceili(h.preco * CampanhaDB.MULTA)
 
 
+## A multa e o que se deve ao aventureiro.
+func custo_dispensa(h: Dictionary) -> int:
+	return multa(h) + h.atraso
+
+
+## Quanto vale uma semana do aventureiro hoje, pelo nível e pelo arsenal.
+static func salario_de(h: Dictionary) -> int:
+	var total: int = CampanhaDB.SALARIO[h.nivel - 1]
+	for id: String in h.habilidades:
+		var carta := Cartas.obter(id)
+		total += CampanhaDB.SALARIO_TRUQUE if carta.tipo == "truque" else CampanhaDB.SALARIO_HABILIDADE * carta.nivel
+	return total
+
+
+func dias_ate_pagamento() -> int:
+	return CampanhaDB.DIAS_SALARIO - (dia - 1) % CampanhaDB.DIAS_SALARIO
+
+
+## Quem chega no meio da semana recebe só pelos dias que faltam.
+func salario_proporcional(h: Dictionary) -> int:
+	return ceili(salario_de(h) * float(dias_ate_pagamento()) / CampanhaDB.DIAS_SALARIO)
+
+
+## Tudo o que será cobrado no próximo pagamento.
+func total_salarios() -> int:
+	var total := 0
+	for h: Dictionary in herois:
+		total += h.salario + h.atraso
+	return total
+
+
 func custo_treino(h: Dictionary) -> int:
 	return CampanhaDB.TREINO * h.nivel
 
 
 static func custo_licao(carta: String) -> int:
-	return CampanhaDB.LICAO_BASE + CampanhaDB.LICAO * Cartas.obter(carta).nivel
+	var ficha := Cartas.obter(carta)
+	return CampanhaDB.LICAO_TRUQUE if ficha.tipo == "truque" else CampanhaDB.LICAO_BASE + CampanhaDB.LICAO * ficha.nivel
 
 
-## Habilidades da classe, até o nível do aventureiro, que ele ainda não sabe.
+## O que o aventureiro ainda pode aprender: habilidades da classe, até o nível dele, e truques.
 func licoes(h: Dictionary) -> Array:
 	return HabilidadesDB.CARTAS.keys().filter(func(id: String) -> bool:
 		var carta: Dictionary = HabilidadesDB.CARTAS[id]
-		return carta.classe == h.classe and carta.nivel <= h.nivel and not id in h.habilidades)
+		return carta.classe == h.classe and carta.nivel <= h.nivel and not id in h.habilidades) + TruquesDB.CARTAS.keys().filter(func(id: String) -> bool: return not id in h.habilidades)
+
+
+static func vigores_de(baralho: Array) -> Array:
+	return baralho.filter(func(id: String) -> bool: return Cartas.obter(id).tipo == "vigor")
+
+
+## Preço de trocar as cartas de vigor do baralho por estas.
+static func custo_vigor(h: Dictionary, novas: Array) -> int:
+	var atuais := vigores_de(h.baralho)
+	var postas := 0
+	var tiradas := 0
+	var melhorias := 0
+	var total := 0
+	for id: String in VigorDB.CARTAS:
+		var grau: int = VigorDB.CARTAS[id].get("grau", 0)
+		var mudou := novas.count(id) - atuais.count(id)
+		if grau == 0:
+			postas += maxi(0, mudou)
+			tiradas += maxi(0, -mudou)
+		else:
+			melhorias += maxi(0, mudou)
+			total += maxi(0, mudou) * grau * CampanhaDB.VIGOR_MELHORIA
+	return total + CampanhaDB.VIGOR_COMUM * (postas + maxi(0, tiradas - melhorias))
 
 
 static func valor_de(itens: Dictionary) -> int:
@@ -210,7 +279,7 @@ func faliu() -> bool:
 	var saidas: Array = herois.map(custo_cura)
 	var vaga := 0
 	if herois.size() >= CampanhaDB.HEROIS_MAXIMO:
-		vaga = herois.map(multa).min()
+		vaga = herois.map(custo_dispensa).min()
 	for c: Dictionary in candidatos:
 		saidas.append(c.preco + vaga)
 	return saidas.is_empty() or ouro + valor_de(deposito) < saidas.min()
@@ -239,6 +308,38 @@ func passar_dia() -> void:
 		_renovar_candidatos()
 	if calaboucos.is_empty() or calaboucos.size() < CampanhaDB.ABERTOS_MAXIMO and rng.randf() < CampanhaDB.CHANCE_NOVO:
 		_abrir_calabouco()
+	if (dia - 1) % CampanhaDB.DIAS_SALARIO == 0:
+		_pagar_salarios()
+
+
+## Paga o valor combinado e só depois combina o próximo, pelo nível e arsenal de hoje.
+## Quem não recebe fica parado; quem não recebe de novo vai embora, com o que está usando.
+func _pagar_salarios() -> void:
+	if herois.is_empty():
+		return
+	folha = {"dia": dia, "pagos": [], "devem": [], "sairam": []}
+	for h: Dictionary in herois.duplicate():
+		var devido: int = h.salario + h.atraso
+		if _pagar(devido):
+			h.atraso = 0
+			folha.pagos.append([h.nome, devido])
+		elif h.atraso > 0 and not em_expedicao(h):
+			herois.erase(h)
+			folha.sairam.append(h.nome)
+		else:
+			h.atraso = devido
+			folha.devem.append([h.nome, devido])
+		h.salario = salario_de(h)
+
+
+func pagar_atraso(id: int) -> String:
+	var h := heroi(id)
+	if h.is_empty() or h.atraso == 0:
+		return "Este aventureiro está em dia."
+	if not _pagar(h.atraso):
+		return "Falta ouro."
+	h.atraso = 0
+	return ""
 
 
 # --- Guilda ---
@@ -263,7 +364,8 @@ func _criar_candidato(nivel: int, classe := "") -> Dictionary:
 			equipamento += CampanhaDB.PRECOS[modelo[espaco]]
 	var h := {"id": proximo_id, "nome": livres[rng.randi_range(0, livres.size() - 1)], "estilo": modelo.nome, "classe": modelo.classe, "nivel": nivel,
 		"baralho": modelo.baralho.duplicate(), "arma": modelo.arma, "armadura": modelo.armadura, "escudo": modelo.escudo,
-		"habilidades": modelo.baralho.filter(func(id: String) -> bool: return Cartas.obter(id).tipo == "habilidade"),
+		"habilidades": modelo.baralho.filter(func(id: String) -> bool: return Cartas.obter(id).tipo != "vigor"),
+		"salario": 0, "atraso": 0,
 		"vida": Balanceamento.VIDA, "fadigas": 0, "caido": false, "ocupado": {}, "preco": preco + ceili(equipamento * CampanhaDB.PARTE_EQUIPAMENTO)}
 	proximo_id += 1
 	return h
@@ -277,6 +379,7 @@ func contratar(id: int) -> String:
 			if not _pagar(c.preco):
 				return "Falta ouro."
 			candidatos.erase(c)
+			c.salario = salario_proporcional(c)
 			herois.append(c)
 			return ""
 	return "Este aventureiro não está mais disponível."
@@ -286,8 +389,8 @@ func dispensar(id: int) -> String:
 	var h := heroi(id)
 	if h.is_empty() or em_expedicao(h):
 		return "Este aventureiro não pode ser dispensado agora."
-	if not _pagar(multa(h)):
-		return "Falta ouro para a multa."
+	if not _pagar(custo_dispensa(h)):
+		return "Falta ouro para a dispensa."
 	herois.erase(h)
 	return ""
 
@@ -329,8 +432,35 @@ func aprender(id: int, carta: String) -> String:
 	if h.is_empty() or not pronto(h):
 		return "Este aventureiro não está à disposição."
 	if not carta in licoes(h):
-		return "Esta habilidade não pode ser aprendida agora."
+		return "Esta carta não pode ser aprendida agora."
 	return _ocupar(h, "carta", CampanhaDB.DIAS_LICAO, custo_licao(carta), carta)
+
+
+## Troca as cartas de vigor do baralho. O treino toma o dia, mas o baralho já fica pronto.
+func treinar_vigor(id: int, novas: Array) -> String:
+	var h := heroi(id)
+	if h.is_empty() or not pronto(h):
+		return "Este aventureiro não está à disposição."
+	if novas.any(func(carta: String) -> bool: return not VigorDB.CARTAS.has(carta)):
+		return "Aqui só se treina vigor."
+	if _mesmas(novas, vigores_de(h.baralho)):
+		return "Nada mudou."
+	var baralho: Array = novas + h.baralho.filter(func(carta: String) -> bool: return Cartas.obter(carta).tipo != "vigor")
+	var recusas := recusas_baralho(h, baralho)
+	if not recusas.is_empty():
+		return recusas[0]
+	var erro := _ocupar(h, "vigor", CampanhaDB.DIAS_VIGOR, custo_vigor(h, novas))
+	if erro == "":
+		h.baralho = baralho
+	return erro
+
+
+static func _mesmas(a: Array, b: Array) -> bool:
+	var x := a.duplicate()
+	var y := b.duplicate()
+	x.sort()
+	y.sort()
+	return x == y
 
 
 # --- Mercado e equipamento ---
@@ -389,8 +519,8 @@ static func recusas_baralho(h: Dictionary, baralho: Array) -> PackedStringArray:
 	lista.append_array(Personagem.avisos({"nivel": h.nivel, "baralho": baralho}))
 	for id: String in baralho:
 		var carta := Cartas.obter(id)
-		if carta.get("tipo", "") == "habilidade" and not id in h.habilidades:
-			lista.append("%s ainda não foi aprendida." % carta.nome)
+		if carta.get("tipo", "") in ["habilidade", "truque"] and not id in h.habilidades:
+			lista.append("%s: ainda não aprendeu esta carta." % carta.nome)
 		elif carta.get("classe", h.classe) != h.classe:
 			lista.append("%s é de outra classe." % carta.nome)
 	return lista
@@ -403,6 +533,8 @@ func montar(id: int, baralho: Array) -> String:
 	var recusas := recusas_baralho(h, baralho)
 	if not recusas.is_empty():
 		return recusas[0]
+	if not _mesmas(vigores_de(baralho), vigores_de(h.baralho)):
+		return "O vigor só muda no Centro de Treinamento."
 	h.baralho = baralho.duplicate()
 	return ""
 

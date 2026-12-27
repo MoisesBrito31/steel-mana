@@ -16,6 +16,9 @@ var _corpo := VBoxContainer.new()
 var _heroi := -1
 var _equipando := false
 var _aba := "vender"
+var _aba_treino := "habilidade"
+## Cartas de vigor escolhidas no treino, id -> quantidade. Vazio enquanto nada foi mexido.
+var _plano := {}
 
 
 static func criar(tela: TelaCampanha, lugar: String) -> Local:
@@ -125,26 +128,30 @@ func _mostrar_guilda() -> void:
 		var ficha := _tela.ficha_heroi(c, _equipamento(c))
 		ficha.get_meta("botoes").add_child(_tela.botao_ouro("Contratar", c.preco, func() -> void: _fazer(_campanha.contratar(c.id), "vitoria")))
 		ficha.get_meta("botoes").add_child(Estilo.botao("Ver baralho", _ver_baralho.bind(c)))
+		ficha.get_meta("botoes").add_child(Estilo.rotulo("Salário: %d por semana" % Campanha.salario_de(c), 14))
 		procura.add_child(ficha)
 	if _campanha.candidatos.is_empty():
 		_vazio(procura, "Ninguém no momento.")
 	var equipe := _coluna(lados, "Sua equipe (%d de %d)" % [_campanha.herois.size(), CampanhaDB.HEROIS_MAXIMO])
 	for h: Dictionary in _campanha.herois:
-		var ficha := _tela.ficha_heroi(h, _campanha.situacao(h))
+		var ficha := _tela.ficha_heroi(h, "%s\nSalário: %d no dia %d%s" % [_campanha.situacao(h), h.salario, _campanha.dia + _campanha.dias_ate_pagamento(),
+			", mais %d em atraso" % h.atraso if h.atraso > 0 else ""])
 		var botoes: Control = ficha.get_meta("botoes")
 		botoes.add_child(Estilo.botao("Equipar", func() -> void:
 			_heroi = h.id
 			_equipando = true
 			_mostrar()))
 		botoes.add_child(Estilo.botao("Baralho", func() -> void: _tela.montar.emit(h.id)))
-		botoes.add_child(_tela.botao_ouro("Dispensar", _campanha.multa(h), _dispensar.bind(h), "Paga a multa do contrato. Leva o equipamento que está usando."))
+		if h.atraso > 0:
+			botoes.add_child(_tela.botao_ouro("Pagar", h.atraso, func() -> void: _fazer(_campanha.pagar_atraso(h.id), "vitoria"), "Paga o salário atrasado."))
+		botoes.add_child(_tela.botao_ouro("Dispensar", _campanha.custo_dispensa(h), _dispensar.bind(h), "Paga a multa do contrato e o que estiver atrasado. Leva o equipamento que está usando."))
 		equipe.add_child(ficha)
 	if _campanha.herois.is_empty():
 		_vazio(equipe, "Você ainda não contratou ninguém. Um soldado na frente e um mago atrás são um bom começo.")
 
 
 func _dispensar(h: Dictionary) -> void:
-	_tela.perguntar("Dispensar %s?" % h.nome, "A multa é de %d de ouro, e o equipamento em uso vai embora junto." % _campanha.multa(h), [
+	_tela.perguntar("Dispensar %s?" % h.nome, "Custa %d de ouro, e o equipamento em uso vai embora junto." % _campanha.custo_dispensa(h), [
 		["Manter na equipe", func() -> void: pass], ["Dispensar", func() -> void: _fazer(_campanha.dispensar(h.id))]])
 
 
@@ -326,6 +333,7 @@ func _mostrar_treino() -> void:
 		else:
 			ficha.get_meta("botoes").add_child(Estilo.botao("Escolher", func() -> void:
 				_heroi = h.id
+				_plano = {}
 				_mostrar()))
 		equipe.add_child(ficha)
 	var h := _campanha.heroi(_heroi)
@@ -338,7 +346,7 @@ func _mostrar_treino() -> void:
 	topo.add_theme_constant_override("separation", 14)
 	direita.add_child(topo)
 	if h.nivel < CampanhaDB.NIVEL_MAXIMO:
-		var texto := Estilo.rotulo("Nível %d: mais um truque no baralho, mais uma melhoria de vigor\ne acesso às habilidades do nível. Leva %d dias." % [h.nivel + 1, CampanhaDB.DIAS_TREINO], 15)
+		var texto := Estilo.rotulo("Nível %d: espaço para mais um truque e mais uma melhoria de vigor\nno baralho, e acesso às habilidades do nível. Leva %d dias." % [h.nivel + 1, CampanhaDB.DIAS_TREINO], 15)
 		texto.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		topo.add_child(texto)
 		var subir := _tela.botao_ouro("Subir de nível", _campanha.custo_treino(h), func() -> void: _fazer(_campanha.treinar(h.id), "melhoria"))
@@ -348,11 +356,27 @@ func _mostrar_treino() -> void:
 		topo.add_child(Estilo.rotulo("%s já está no nível máximo." % h.nome, 15))
 	if not livre:
 		direita.add_child(Estilo.rotulo("%s: %s." % [h.nome, _campanha.situacao(h).to_lower()], 15, Estilo.DESTAQUE))
-	direita.add_child(Estilo.titulo("Habilidades para aprender (%d %s cada)" % [CampanhaDB.DIAS_LICAO, "dia" if CampanhaDB.DIAS_LICAO == 1 else "dias"], 18))
+	var abas := HBoxContainer.new()
+	abas.add_theme_constant_override("separation", 8)
+	direita.add_child(abas)
+	var juntos := ButtonGroup.new()
+	for par: Array in [["habilidade", "Habilidades"], ["truque", "Truques"], ["vigor", "Vigor"]]:
+		var b := Estilo.botao_filtro(par[1], Color("b98a2e"))
+		b.custom_minimum_size = Vector2(130, 36)
+		b.button_group = juntos
+		b.button_pressed = _aba_treino == par[0]
+		b.pressed.connect(func() -> void:
+			_aba_treino = par[0]
+			_mostrar())
+		abas.add_child(b)
+	if _aba_treino == "vigor":
+		_mostrar_vigor(direita, h, livre)
+		return
+	direita.add_child(Estilo.rotulo("Cada carta leva %d %s e fica no arsenal para sempre. Quanto maior o arsenal, maior o salário." % [CampanhaDB.DIAS_LICAO, "dia" if CampanhaDB.DIAS_LICAO == 1 else "dias"], 14, Estilo.APAGADO))
 	var lista := _lista(direita)
-	var licoes := _campanha.licoes(h)
+	var licoes := _campanha.licoes(h).filter(func(carta: String) -> bool: return Cartas.obter(carta).tipo == _aba_treino)
 	if licoes.is_empty():
-		_vazio(lista, "%s já sabe tudo o que o nível %d permite." % [h.nome, h.nivel])
+		_vazio(lista, "%s já sabe tudo o que o nível %d permite." % [h.nome, h.nivel] if _aba_treino == "habilidade" else "%s já sabe todos os truques." % h.nome)
 		return
 	var grade := _grade(lista)
 	for carta: String in licoes:
@@ -361,6 +385,104 @@ func _mostrar_treino() -> void:
 		b.disabled = b.disabled or not livre
 		celula.add_child(b)
 		grade.add_child(celula)
+
+
+## Escolhe as cartas de vigor do baralho; só paga e treina ao confirmar.
+func _mostrar_vigor(pai: Control, h: Dictionary, livre: bool) -> void:
+	if _plano.is_empty():
+		for carta: String in Campanha.vigores_de(h.baralho):
+			_plano[carta] = _plano.get(carta, 0) + 1
+	pai.add_child(Estilo.rotulo("Leva %d dia, não importa quantas cartas mudem. Cada carta comum posta ou tirada custa %d.\nUma melhoria custa %d vezes o grau e entra no lugar de uma carta comum." % [
+		CampanhaDB.DIAS_VIGOR, CampanhaDB.VIGOR_COMUM, CampanhaDB.VIGOR_MELHORIA], 14, Estilo.APAGADO))
+	var lista := _lista(pai)
+	for grau in 4:
+		var espacos := VigorDB.espacos(grau, h.nivel) if grau > 0 else 0
+		if grau > 0 and espacos == 0:
+			continue
+		var cartas := VigorDB.CARTAS.keys().filter(func(id: String) -> bool:
+			return VigorDB.CARTAS[id].get("grau", 0) == grau and VigorDB.CARTAS[id].get("classe", h.classe) == h.classe)
+		var usadas := 0
+		for carta: String in cartas:
+			usadas += _plano.get(carta, 0)
+		lista.add_child(Estilo.titulo("Vigor comum" if grau == 0 else "Melhorias de grau %d (%d de %d)" % [grau, usadas, espacos], 17))
+		var linha := HBoxContainer.new()
+		linha.add_theme_constant_override("separation", 10)
+		lista.add_child(linha)
+		for carta: String in cartas:
+			linha.add_child(_contador_vigor(carta, h, grau > 0 and usadas >= espacos))
+	var novas: Array = []
+	for carta: String in _plano:
+		for i in _plano[carta]:
+			novas.append(carta)
+	var baralho: Array = novas + h.baralho.filter(func(carta: String) -> bool: return Cartas.obter(carta).tipo != "vigor")
+	var recusas := Campanha.recusas_baralho(h, baralho)
+	var custo := Campanha.custo_vigor(h, novas)
+	var mudou := not Campanha._mesmas(novas, Campanha.vigores_de(h.baralho))
+	pai.add_child(Estilo.rotulo("Baralho: %d cartas, %d de vigor (mínimo %d)." % [baralho.size(), novas.size(), ceili(baralho.size() * Balanceamento.VIGOR_MINIMO - 0.0001)], 15))
+	if not recusas.is_empty():
+		var erro := Estilo.rotulo("\n".join(recusas), 14, Color("ff9a86"))
+		erro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		pai.add_child(erro)
+	var fim := HBoxContainer.new()
+	fim.add_theme_constant_override("separation", 8)
+	pai.add_child(fim)
+	var treinar := _tela.botao_ouro("Treinar vigor", custo, func() -> void:
+		var erro := _campanha.treinar_vigor(h.id, novas)
+		if erro == "":
+			_plano = {}
+		_fazer(erro, "melhoria"))
+	treinar.disabled = treinar.disabled or not livre or not mudou or not recusas.is_empty()
+	fim.add_child(treinar)
+	var desfazer := Estilo.botao("Desfazer", func() -> void:
+		_plano = {}
+		_mostrar())
+	desfazer.disabled = not mudou
+	fim.add_child(desfazer)
+
+
+func _contador_vigor(carta: String, h: Dictionary, cheio: bool) -> Control:
+	var painel := PanelContainer.new()
+	painel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	painel.add_theme_stylebox_override("panel", Estilo.caixa(Color("2a1b10"), Estilo.BORDA, 1, 8, 5))
+	var coluna := VBoxContainer.new()
+	painel.add_child(coluna)
+	var nome := HBoxContainer.new()
+	nome.alignment = BoxContainer.ALIGNMENT_CENTER
+	coluna.add_child(nome)
+	var gera: Dictionary = VigorDB.CARTAS[carta].gera
+	for tipo: String in gera:
+		nome.add_child(Gema.criar(tipo, "+%d" % gera[tipo], 27))
+	nome.add_child(Estilo.rotulo(Cartas.nome(carta), 14))
+	var linha := HBoxContainer.new()
+	linha.alignment = BoxContainer.ALIGNMENT_CENTER
+	linha.add_theme_constant_override("separation", 10)
+	coluna.add_child(linha)
+	var menos := Estilo.botao("−", _planejar.bind(carta, -1, h.classe))
+	menos.disabled = _plano.get(carta, 0) == 0
+	var mais := Estilo.botao("+", _planejar.bind(carta, 1, h.classe))
+	mais.disabled = cheio
+	for b: Button in [menos, mais]:
+		b.custom_minimum_size = Vector2(38, 34)
+	var numero := _centro(Estilo.titulo(str(_plano.get(carta, 0)), 18))
+	numero.custom_minimum_size.x = 26
+	linha.add_child(menos)
+	linha.add_child(numero)
+	linha.add_child(mais)
+	return painel
+
+
+## Muda o plano. A melhoria troca de lugar com uma carta comum: a da classe ou, sem ela, a mais numerosa.
+func _planejar(carta: String, quanto: int, classe: String) -> void:
+	_plano[carta] = _plano.get(carta, 0) + quanto
+	if VigorDB.CARTAS[carta].has("grau"):
+		var comum := "vigor_inteligencia" if classe == "mago" else "vigor_forca"
+		if _plano.get(comum, 0) == 0:
+			for id: String in ["vigor_forca", "vigor_destreza", "vigor_inteligencia"]:
+				if _plano.get(id, 0) > _plano.get(comum, 0):
+					comum = id
+		_plano[comum] = maxi(0, _plano.get(comum, 0) - quanto)
+	Som.tocar("carta")
+	_mostrar()
 
 
 # --- Enfermaria ---
@@ -376,5 +498,5 @@ func _mostrar_enfermaria() -> void:
 		var ficha := _tela.ficha_heroi(h, _campanha.situacao(h))
 		if h.ocupado.is_empty():
 			ficha.get_meta("botoes").add_child(_tela.botao_ouro("Tratar", _campanha.custo_cura(h), func() -> void: _fazer(_campanha.curar(h.id), "cura")))
-			ficha.get_meta("botoes").add_child(_tela.botao_ouro("Dispensar", _campanha.multa(h), _dispensar.bind(h)))
+			ficha.get_meta("botoes").add_child(_tela.botao_ouro("Dispensar", _campanha.custo_dispensa(h), _dispensar.bind(h)))
 		lista.add_child(ficha)

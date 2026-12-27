@@ -140,7 +140,7 @@ func _viajar() -> void:
 	var mover := func(t: float) -> void:
 		_bandeira.position = _na_trilha(lugar, t if ida else 1.0 - t) - Vector2(32, 76 + absf(sin(t * 40)) * 5)
 	mover.call(de)
-	if not _tela.relatorio.is_empty():
+	if _tela.esperando():
 		return
 	var tween := create_tween()
 	tween.tween_method(mover, de, ate, VIAGEM * (ate - de))
