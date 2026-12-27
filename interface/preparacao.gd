@@ -110,7 +110,7 @@ func _ready() -> void:
 	comecar.add_theme_font_override("font", Estilo.fonte_titulo())
 	comecar.add_theme_font_size_override("font_size", 24)
 	base.add_child(comecar)
-	var campanha_b := Estilo.colorir(Estilo.botao("Continuar campanha" if Campanha.existe() else "Campanha", func() -> void: campanha.emit()), Color("8fae5a"))
+	var campanha_b := Estilo.colorir(Estilo.botao("Campanha", func() -> void: campanha.emit()), Color("8fae5a"))
 	campanha_b.custom_minimum_size.y = 50
 	campanha_b.add_theme_font_size_override("font_size", 21)
 	base.add_child(campanha_b)

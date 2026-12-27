@@ -79,12 +79,14 @@ func _abrir_preparacao() -> void:
 	_preparacao.editar.connect(_abrir_montagem)
 	_preparacao.ajustar_som.connect(_abrir_som)
 	_preparacao.campanha.connect(func() -> void:
-		_preparacao.queue_free()
-		_preparacao = null
-		_campanha = Campanha.carregar()
-		if _campanha == null:
-			_campanha = Campanha.nova()
-		_abrir_campanha())
+		var saves := TelaSaves.new()
+		saves.fechado.connect(saves.queue_free)
+		saves.escolhida.connect(func(c: Campanha) -> void:
+			_preparacao.queue_free()
+			_preparacao = null
+			_campanha = c
+			_abrir_campanha())
+		_preparacao.add_child(saves))
 	add_child(_preparacao)
 
 
@@ -136,8 +138,8 @@ func _montar_na_campanha(id: int) -> void:
 func _entregar_resultado(venceu: bool) -> void:
 	if not _relatorio.is_empty():
 		return
-	var vidas := combate.personagens.filter(func(p: Personagem) -> bool: return p.time == 0).map(func(p: Personagem) -> int: return p.vida)
-	_relatorio = _campanha.resolver_combate(venceu, vidas)
+	var herois := combate.personagens.filter(func(p: Personagem) -> bool: return p.time == 0)
+	_relatorio = _campanha.resolver_combate(venceu, herois.map(func(p: Personagem) -> int: return p.vida), herois.map(func(p: Personagem) -> int: return p.fadigas()))
 	_campanha.salvar()
 
 

@@ -4,7 +4,7 @@ extends Control
 
 const LADO := 292.0
 const SALA := 132.0
-const NOMES := {"encontro": "Encontro", "tesouro": "Tesouro", "descanso": "Descanso", "chefe": "Chefe"}
+const NOMES := {"encontro": "Encontro", "tesouro": "Tesouro", "descanso": "Descanso", "escada": "Escada", "chefe": "Chefe"}
 
 var _tela: TelaCampanha
 var _campanha: Campanha
@@ -61,7 +61,13 @@ func _criar_lateral() -> void:
 		dados.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		dados.add_theme_constant_override("separation", 3)
 		linha.add_child(dados)
-		dados.add_child(Estilo.titulo(h.nome, 16, Color("ff9a86") if h.caido else Estilo.TEXTO))
+		var topo := HBoxContainer.new()
+		dados.add_child(topo)
+		var chamado := Estilo.titulo(h.nome, 16, Color("ff9a86") if h.caido else Estilo.TEXTO)
+		chamado.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		topo.add_child(chamado)
+		if h.fadigas > 0 and not h.caido:
+			topo.add_child(Estilo.selo("Fadiga ×%d" % h.fadigas, Color("9a6a4a")))
 		dados.add_child(TelaCampanha.barra_vida(h) if not h.caido else Estilo.rotulo("Fora de combate", 13, Color("ff9a86")))
 	coluna.add_child(Estilo.titulo("Mochila: %d de ouro" % Campanha.valor_de(e.mochila), 16, Estilo.DESTAQUE))
 	var rolagem := ScrollContainer.new()
@@ -99,7 +105,7 @@ func _criar_andares() -> void:
 		var numero := Estilo.titulo("%dº andar" % (a + 1) if a < e.andares.size() - 1 else "Último andar", 17, Estilo.DESTAQUE if atual else Estilo.APAGADO)
 		numero.position = Vector2(18, alto / 2 - 18)
 		faixa.add_child(numero)
-		var lado := minf(SALA, alto - 40)
+		var lado := minf(minf(SALA, 580.0 / salas.size()), alto - 40)
 		for i in salas.size():
 			var sala: Dictionary = salas[i]
 			var chefe: bool = sala.tipo == "chefe"
@@ -109,7 +115,7 @@ func _criar_andares() -> void:
 			porta.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
 			porta.size = Vector2(lado, lado)
 			porta.pivot_offset = porta.size / 2
-			var centro := 190.0 + (1.0 if salas.size() == 1 else float(i)) * 170.0 + 40
+			var centro := 430.0 + (i - (salas.size() - 1) / 2.0) * minf(170.0, 600.0 / salas.size())
 			porta.position = Vector2(centro - lado / 2, (alto - 34 - lado) / 2)
 			porta.disabled = not atual or sala.aberta
 			if not atual:
@@ -136,7 +142,7 @@ func _criar_andares() -> void:
 			descer.icon = TelaCampanha.arte("escada")
 			descer.add_theme_constant_override("icon_max_width", 34)
 			descer.disabled = not _campanha.pode_descer()
-			descer.tooltip_text = "Explore pelo menos uma sala antes de descer." if descer.disabled else ""
+			descer.tooltip_text = "A escada está escondida em uma das salas." if descer.disabled else ""
 			faixa.add_child(descer)
 			descer.size = Vector2(156, 52)
 			descer.position = Vector2(largo - 174, (alto - 8) / 2 - 26)
@@ -167,8 +173,13 @@ func _entrar(i: int) -> void:
 			_tela.perguntar("Sala do tesouro", "Vai para a mochila:", [["Pegar", func() -> void: _tela.atualizar()]], r.itens)
 		"descanso":
 			Som.tocar("cura")
-			var linhas: Array = r.curas.keys().map(func(nome: String) -> String: return "%s: +%d de vida" % [nome, r.curas[nome]])
+			var linhas: Array = r.curas.keys().map(func(nome: String) -> String: 
+				return "%s: +%d de vida%s" % [nome, r.curas[nome][0], ", −%d Fadiga" % r.curas[nome][1] if r.curas[nome][1] > 0 else ""])
 			_tela.perguntar("Área de descanso", "O grupo acende uma fogueira e respira.\n" + "\n".join(linhas), [["Continuar", func() -> void: _tela.atualizar()]])
+		"escada":
+			Som.tocar("melhoria")
+			_tela.atualizar()
+			_tela.avisar("A escada estava aqui! Desça agora ou explore o resto do andar.")
 		_:
 			_anunciar_combate()
 

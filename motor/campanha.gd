@@ -3,14 +3,19 @@ extends RefCounted
 ## Estado e regras da campanha: guilda, dinheiro, dias, calabouços e a expedição em curso.
 ## As ações devolvem o motivo da recusa, ou "" quando dão certo.
 
-static var caminho := "user://campanha.json"
+static var pasta := "user://campanhas"
+static var antiga := "user://campanha.json"
 const VERSAO := 1
-const CAMPOS: Array[String] = ["dia", "ouro", "herois", "candidatos", "deposito", "calaboucos", "expedicao", "proximo_id", "selados", "maior_selado"]
+const CAMPOS: Array[String] = ["nome", "dia", "ouro", "herois", "candidatos", "deposito", "calaboucos", "expedicao", "proximo_id", "selados", "maior_selado"]
 
 var rng := RandomNumberGenerator.new()
+## Onde esta campanha é guardada, dentro da pasta. Escolhido na primeira vez.
+var arquivo := ""
+var nome := "Campanha"
 var dia := 1
 var ouro := CampanhaDB.OURO_INICIAL
-## {id, nome, estilo, classe, nivel, baralho, habilidades, arma, armadura, escudo, vida, caido, ocupado, preco}
+## {id, nome, estilo, classe, nivel, baralho, habilidades, arma, armadura, escudo, vida, fadigas, caido, ocupado, preco}
+## fadigas: cartas de Fadiga no baralho, só durante a expedição.
 ## ocupado: {} ou {tipo: "cura" | "nivel" | "carta", dias, carta}
 var herois: Array = []
 var candidatos: Array = []
@@ -39,27 +44,69 @@ static func nova(semente := -1) -> Campanha:
 	return c
 
 
-# --- Arquivo ---
+# --- Arquivos ---
 
-static func existe() -> bool:
-	return FileAccess.file_exists(caminho)
+## Todas as campanhas guardadas, da mais recente para a mais antiga:
+## {arquivo, nome, dia, ouro, herois, selados, viajando, quando} ou {arquivo, ilegivel, quando}.
+static func guardadas() -> Array:
+	_trazer_antiga()
+	var lista: Array = []
+	for nome_arquivo in DirAccess.get_files_at(pasta):
+		if nome_arquivo.get_extension() != "json":
+			continue
+		var d := _ler(nome_arquivo)
+		var quando := FileAccess.get_modified_time(pasta.path_join(nome_arquivo))
+		if d.is_empty():
+			lista.append({"arquivo": nome_arquivo, "ilegivel": true, "quando": quando})
+		else:
+			lista.append({"arquivo": nome_arquivo, "nome": d.get("nome", "Campanha"), "dia": d.dia, "ouro": d.ouro, "herois": d.herois.size(),
+				"selados": d.selados, "viajando": not d.expedicao.is_empty(), "quando": quando})
+	lista.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return x.quando > y.quando if x.quando != y.quando else x.arquivo > y.arquivo)
+	return lista
 
 
-## A campanha guardada, ou null se não houver ou não puder ser lida.
-static func carregar() -> Campanha:
-	if not existe():
-		return null
-	var lido: Variant = JSON.parse_string(FileAccess.get_file_as_string(caminho))
-	if not lido is Dictionary or int(lido.get("versao", 0)) != VERSAO:
-		push_warning("Campanha ilegível; guardada como cópia.")
-		DirAccess.rename_absolute(caminho, caminho + ".ilegivel")
+## Antes havia uma campanha só, fora da pasta. Ela vira a primeira da lista.
+static func _trazer_antiga() -> void:
+	DirAccess.make_dir_recursive_absolute(pasta)
+	if FileAccess.file_exists(antiga):
+		DirAccess.rename_absolute(antiga, pasta.path_join(_arquivo_livre()))
+
+
+static func _arquivo_livre() -> String:
+	var n := 1
+	while FileAccess.file_exists(pasta.path_join("campanha_%d.json" % n)):
+		n += 1
+	return "campanha_%d.json" % n
+
+
+## Conteúdo do arquivo, ou vazio se não puder ser lido.
+static func _ler(nome_arquivo: String) -> Dictionary:
+	var json := JSON.new()
+	if json.parse(FileAccess.get_file_as_string(pasta.path_join(nome_arquivo))) != OK or not json.data is Dictionary:
+		return {}
+	var d: Dictionary = _inteiros(json.data)
+	if d.get("versao", 0) != VERSAO or CAMPOS.any(func(campo: String) -> bool: return campo != "nome" and not d.has(campo)):
+		return {}
+	return d
+
+
+static func carregar(nome_arquivo: String) -> Campanha:
+	var d := _ler(nome_arquivo)
+	if d.is_empty():
 		return null
 	var c := Campanha.new()
 	c.rng.randomize()
-	var inteiro: Dictionary = _inteiros(lido)
-	for campo: String in CAMPOS:
-		c.set(campo, inteiro.get(campo, c.get(campo)))
+	c.arquivo = nome_arquivo
+	for campo in CAMPOS:
+		c.set(campo, d.get(campo, c.get(campo)))
+	# Campanhas guardadas antes de a Fadiga durar a expedição.
+	for h: Dictionary in c.herois + c.candidatos:
+		h.get_or_add("fadigas", 0)
 	return c
+
+
+static func apagar(nome_arquivo: String) -> bool:
+	return DirAccess.remove_absolute(pasta.path_join(nome_arquivo)) == OK
 
 
 ## O JSON devolve todo número como decimal; aqui só há inteiros.
@@ -77,13 +124,16 @@ static func _inteiros(v: Variant) -> Variant:
 
 
 func salvar() -> bool:
-	var arquivo := FileAccess.open(caminho, FileAccess.WRITE)
-	if arquivo == null:
+	DirAccess.make_dir_recursive_absolute(pasta)
+	if arquivo == "":
+		arquivo = _arquivo_livre()
+	var saida := FileAccess.open(pasta.path_join(arquivo), FileAccess.WRITE)
+	if saida == null:
 		return false
 	var d := {"versao": VERSAO}
-	for campo: String in CAMPOS:
+	for campo in CAMPOS:
 		d[campo] = get(campo)
-	arquivo.store_string(JSON.stringify(d, "\t"))
+	saida.store_string(JSON.stringify(d, "\t"))
 	return true
 
 
@@ -214,7 +264,7 @@ func _criar_candidato(nivel: int, classe := "") -> Dictionary:
 	var h := {"id": proximo_id, "nome": livres[rng.randi_range(0, livres.size() - 1)], "estilo": modelo.nome, "classe": modelo.classe, "nivel": nivel,
 		"baralho": modelo.baralho.duplicate(), "arma": modelo.arma, "armadura": modelo.armadura, "escudo": modelo.escudo,
 		"habilidades": modelo.baralho.filter(func(id: String) -> bool: return Cartas.obter(id).tipo == "habilidade"),
-		"vida": Balanceamento.VIDA, "caido": false, "ocupado": {}, "preco": preco + ceili(equipamento * CampanhaDB.PARTE_EQUIPAMENTO)}
+		"vida": Balanceamento.VIDA, "fadigas": 0, "caido": false, "ocupado": {}, "preco": preco + ceili(equipamento * CampanhaDB.PARTE_EQUIPAMENTO)}
 	proximo_id += 1
 	return h
 
@@ -374,8 +424,8 @@ func _abrir_calabouco(nivel := 0) -> void:
 	# Nem o nome do que acabou de ser selado, para não parecer que ele reabriu.
 	em_uso.append(expedicao.get("nome", ""))
 	var restam := nomes.filter(func(n: String) -> bool: return not n in em_uso)
-	var nome: String = nomes[0] if restam.is_empty() else restam[rng.randi_range(0, restam.size() - 1)]
-	calaboucos.append({"id": proximo_id, "tipo": tipo, "nome": nome, "lugar": livres[rng.randi_range(0, livres.size() - 1)]})
+	var escolhido: String = nomes[0] if restam.is_empty() else restam[rng.randi_range(0, restam.size() - 1)]
+	calaboucos.append({"id": proximo_id, "tipo": tipo, "nome": escolhido, "lugar": livres[rng.randi_range(0, livres.size() - 1)]})
 	proximo_id += 1
 
 
@@ -383,7 +433,9 @@ func _criar_andares(tipo: String) -> Array:
 	var ficha: Dictionary = CampanhaDB.CALABOUCOS[tipo]
 	var andares: Array = []
 	for a in ficha.andares - 1:
-		var tipos: Array = ["encontro"]
+		var tipos: Array = ["escada"]
+		for i in CampanhaDB.ENCONTROS_MINIMO:
+			tipos.append("encontro")
 		while tipos.size() < CampanhaDB.SALAS_POR_ANDAR:
 			tipos.append(_sortear_sala())
 		# Embaralha com o sorteio da campanha, para a semente valer.
@@ -477,17 +529,24 @@ func pode_agir_no_andar() -> bool:
 
 
 func pode_descer() -> bool:
-	return pode_agir_no_andar() and expedicao.andar < expedicao.andares.size() - 1 and salas().any(func(s: Dictionary) -> bool: return s.aberta)
+	return pode_agir_no_andar() and expedicao.andar < expedicao.andares.size() - 1 and _escada_achada()
+
+
+## Andares de campanhas antigas não têm escada: neles, basta uma sala explorada.
+func _escada_achada() -> bool:
+	var tem := salas().any(func(s: Dictionary) -> bool: return s.tipo == "escada")
+	return salas().any(func(s: Dictionary) -> bool: return s.aberta and (not tem or s.tipo == "escada"))
 
 
 func descer() -> String:
 	if not pode_descer():
-		return "Explore pelo menos uma sala antes de descer."
+		return "Encontre a escada antes de descer."
 	expedicao.andar += 1
 	return ""
 
 
 ## Entra em uma sala fechada. Devolve o que aconteceu: {erro} ou {tipo, itens, curas}.
+## curas: nome -> [vida recuperada, Fadigas removidas].
 func revelar(i: int) -> Dictionary:
 	if not pode_agir_no_andar() or i < 0 or i >= salas().size() or salas()[i].aberta:
 		return {"erro": "Esta sala já foi explorada."}
@@ -505,7 +564,9 @@ func revelar(i: int) -> Dictionary:
 			for h: Dictionary in de_pe():
 				var antes: int = h.vida
 				h.vida = mini(Balanceamento.VIDA, h.vida + CampanhaDB.DESCANSO)
-				r.curas[h.nome] = h.vida - antes
+				var tiradas := mini(h.fadigas, CampanhaDB.DESCANSO_FADIGA)
+				h.fadigas -= tiradas
+				r.curas[h.nome] = [h.vida - antes, tiradas]
 		"encontro":
 			var grupo: Array = ficha.grupos[rng.randi_range(0, ficha.grupos.size() - 1)]
 			expedicao.combate = {"tipo": "encontro", "inimigos": grupo.map(func(id: String) -> Dictionary: return {"id": id}), "mapa": ficha.mapa, "sala": i}
@@ -522,7 +583,10 @@ func _guardar(itens: Dictionary) -> void:
 ## Configurações para o combate pendente, com os heróis de pé primeiro, na ordem do grupo.
 func configs_combate() -> Array:
 	var configs: Array = de_pe().map(func(h: Dictionary) -> Dictionary:
-		return {"nome": h.nome, "classe": h.classe, "nivel": h.nivel, "baralho": h.baralho.duplicate(), "arma": h.arma,
+		var cartas: Array = h.baralho.duplicate()
+		for i in h.fadigas:
+			cartas.append("fadiga")
+		return {"nome": h.nome, "classe": h.classe, "nivel": h.nivel, "baralho": cartas, "arma": h.arma,
 			"armadura": h.armadura, "escudo": h.escudo, "vida": h.vida, "time": 0, "ia": false})
 	var combate: Dictionary = expedicao.combate
 	if combate.tipo == "ladroes":
@@ -542,15 +606,16 @@ func configs_combate() -> Array:
 	return configs + monstros
 
 
-## Aplica o fim do combate. vidas: a de cada herói enviado por configs_combate, na mesma ordem.
+## Aplica o fim do combate. vidas e fadigas: as de cada herói enviado por configs_combate, na mesma ordem.
 ## Devolve {tipo, venceu, itens, caidos, perdidos, recompensa}.
-func resolver_combate(venceu: bool, vidas: Array) -> Dictionary:
+func resolver_combate(venceu: bool, vidas: Array, fadigas: Array) -> Dictionary:
 	var combate: Dictionary = expedicao.combate
 	var enviados := de_pe()
 	var r := {"tipo": combate.tipo, "venceu": venceu, "itens": {}, "caidos": [], "perdidos": {}, "recompensa": 0}
 	for i in enviados.size():
 		var h: Dictionary = enviados[i]
 		h.vida = vidas[i] if venceu else 0
+		h.fadigas = fadigas[i]
 		if h.vida <= 0:
 			h.vida = 0
 			h.caido = true
@@ -602,11 +667,12 @@ func _sair() -> void:
 	_sortear_ladroes(CampanhaDB.CHANCE_LADROES_VOLTA)
 
 
-## Chegada à cidade: a mochila vai para o depósito e quem está de pé se recupera.
+## Chegada à cidade: a mochila vai para o depósito, a Fadiga passa e quem está de pé se recupera.
 func _encerrar() -> void:
 	for id: String in expedicao.mochila:
 		somar(deposito, id, expedicao.mochila[id])
 	for h: Dictionary in expedicao.grupo.map(heroi):
+		h.fadigas = 0
 		if not h.caido:
 			h.vida = Balanceamento.VIDA
 	expedicao = {}

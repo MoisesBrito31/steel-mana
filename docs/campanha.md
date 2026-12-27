@@ -1,6 +1,6 @@
 # Steel & Mana: campanha
 
-**Versão 1.0.** Primeira base jogável. Os números ficam em `dados/campanha_db.gd`.
+**Versão 1.1.** Primeira base jogável. Os números ficam em `dados/campanha_db.gd`.
 
 O jogador é o gestor de uma equipe de aventureiros. O dinheiro move tudo: contratar, equipar, treinar e curar custam ouro, e o ouro vem do que se vende na cidade. **Combate não dá experiência, só itens.**
 
@@ -9,6 +9,8 @@ O jogador é o gestor de uma equipe de aventureiros. O dinheiro move tudo: contr
 Cidade, viagem até um calabouço, exploração dos andares, viagem de volta e venda do que foi trazido.
 
 O tempo é contado em dias. Cada viagem, de ida ou de volta, leva 1 dia, e na cidade é possível deixar um dia passar. Curas e treinos continuam enquanto o grupo está fora.
+
+**Campanhas guardadas:** cada campanha tem nome e arquivo próprios, sem limite de quantidade. O botão Campanha do menu principal lista todas, para continuar, apagar ou começar outra. Cada uma é guardada sozinha a cada passo.
 
 ## 2. Cidade
 
@@ -68,16 +70,18 @@ Vencer dá Moedas Antigas. Perder tem o mesmo efeito de qualquer derrota.
 
 ## 4. Calabouço
 
-Vão de 1 a 3 aventureiros. Os andares descem, cada um com 3 salas fechadas que só se revelam ao entrar. Basta explorar uma sala para poder descer, e no último andar está o chefe.
+Vão de 1 a 3 aventureiros. Os andares descem, cada um com 5 salas fechadas que só se revelam ao entrar. **A escada está escondida em uma delas**, e só dá para descer depois de encontrá-la. No último andar está só o chefe.
 
 | Sala | O que acontece |
 |---|---|
-| Encontro | Combate. Há pelo menos um por andar |
+| Escada | Libera a descida. Há exatamente uma por andar |
+| Encontro | Combate. Há pelo menos dois por andar |
 | Tesouro | 1 ou 2 itens de valor |
-| Descanso | Quem está de pé recupera 12 de vida |
+| Descanso | Quem está de pé recupera 5 de vida e tira 1 Fadiga do baralho |
 | Chefe | Combate final |
 
 - **A vida perdida continua** de uma sala para a outra. Ao chegar à cidade, quem está de pé se recupera por completo.
+- **A Fadiga também continua:** as que estiverem com o personagem no fim do combate, na mão, no baralho ou no descarte, entram no baralho dele no combate seguinte. Pagar para remover uma Fadiga na luta vale para o resto da expedição. Ao chegar à cidade, todas somem.
 - **Quem cai** não volta a lutar nessa expedição.
 - **Equipamento quebrado** em combate volta consertado no seguinte.
 - **Voltar** é possível a qualquer momento entre as salas, levando a mochila. Na próxima visita, o calabouço recomeça do primeiro andar.
@@ -86,11 +90,11 @@ Vão de 1 a 3 aventureiros. Os andares descem, cada um com 3 salas fechadas que 
 
 | Calabouço | Nível | Andares | Chefe | Recompensa |
 |---|---:|---:|---|---:|
-| Toca | 1 | 3 | Lobo Alfa | 80 |
-| Mina | 2 | 3 | Rei Goblin | 150 |
-| Cripta | 3 | 4 | Senhor da Cripta | 250 |
-| Forte | 4 | 4 | Quebra-Muralhas | 400 |
-| Covil | 5 | 5 | Dragão das Cinzas | 700 |
+| Toca | 1 | 4 | Lobo Alfa | 80 |
+| Mina | 2 | 4 | Rei Goblin | 150 |
+| Cripta | 3 | 5 | Senhor da Cripta | 250 |
+| Forte | 4 | 5 | Quebra-Muralhas | 400 |
+| Covil | 5 | 6 | Dragão das Cinzas | 700 |
 
 ## 5. Itens
 

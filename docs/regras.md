@@ -1,6 +1,6 @@
 # Steel & Mana: regras do jogo
 
-**Versão 2.30.** Regras implementadas no primeiro protótipo.
+**Versão 2.31.** Regras implementadas no primeiro protótipo.
 
 Marcadores como **[P-21]** apontam para uma decisão em aberto em [pendencias.md](pendencias.md). As cartas estão em [cartas.md](cartas.md).
 
@@ -96,6 +96,8 @@ Nas partidas avulsas, a escolha de habilidades é livre, mas a montagem avisa qu
 Se estiver na mão no final do turno, a Fadiga é descartada, tira 5 de vida (sem matar) e põe mais uma Fadiga no descarte. Isso acontece antes do descarte opcional, que portanto não evita o efeito.
 
 Pagar 1 de vigor, de qualquer tipo, remove a Fadiga do combate. Isso não passa a prioridade.
+
+Na campanha, a Fadiga que sobra acompanha o personagem até o fim da expedição. Ver [campanha.md](campanha.md).
 
 As outras cinco desvantagens continuam no catálogo, mas estão desativadas.
 

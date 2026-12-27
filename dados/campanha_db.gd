@@ -64,32 +64,36 @@ const CHANCE_RARO := 0.3
 
 ## Tipos de sala e o peso de cada um no sorteio.
 const SALAS := {"encontro": 5, "tesouro": 3, "descanso": 2}
-const SALAS_POR_ANDAR := 3
+## Uma delas é sempre a escada escondida, e o último andar só tem o chefe.
+const SALAS_POR_ANDAR := 5
+const ENCONTROS_MINIMO := 2
 ## Vida recuperada por quem está de pé em uma área de descanso.
-const DESCANSO := 12
+const DESCANSO := 5
+## Quantas Fadigas cada um tira do baralho ao descansar.
+const DESCANSO_FADIGA := 1
 ## Quantos tesouros há na sala, no mínimo e no máximo.
 const TESOUROS := [1, 2]
 
 ## Um por nível. "grupos" aparecem nos encontros; "chefe" guarda o último andar.
 ## No chefe, "vida" substitui a da ficha do monstro.
 const CALABOUCOS := {
-	"toca": {"nomes": ["Toca dos Uivos", "Gruta das Presas", "Furna da Lua", "Vale dos Ossos Roídos"], "nivel": 1, "andares": 3, "mapa": "clareira",
+	"toca": {"nomes": ["Toca dos Uivos", "Gruta das Presas", "Furna da Lua", "Vale dos Ossos Roídos"], "nivel": 1, "andares": 4, "mapa": "clareira",
 		"grupos": [["lobo", "lobo"], ["lobo", "lobo", "lobo"]],
 		"chefe": [{"id": "lobo", "nome": "Lobo Alfa", "vida": 18}, {"id": "lobo"}, {"id": "lobo"}],
 		"tesouros": ["moedas_antigas", "moedas_antigas", "calice_prata"], "premio": "calice_prata", "recompensa": 80},
-	"mina": {"nomes": ["Mina Tomada", "Túneis Tortos", "Poço dos Ladinos", "Galeria do Veneno"], "nivel": 2, "andares": 3, "mapa": "clareira",
+	"mina": {"nomes": ["Mina Tomada", "Túneis Tortos", "Poço dos Ladinos", "Galeria do Veneno"], "nivel": 2, "andares": 4, "mapa": "clareira",
 		"grupos": [["goblin_lanceiro", "goblin_arqueiro"], ["goblin_lanceiro", "goblin_lanceiro", "goblin_arqueiro"], ["lobo", "lobo", "goblin_arqueiro"]],
 		"chefe": [{"id": "goblin_lanceiro", "nome": "Rei Goblin", "vida": 26}, {"id": "goblin_lanceiro"}, {"id": "goblin_arqueiro"}],
 		"tesouros": ["moedas_antigas", "calice_prata"], "premio": "joia_lapidada", "recompensa": 150},
-	"cripta": {"nomes": ["Cripta Esquecida", "Catacumba Rachada", "Mausoléu Partido", "Ossário Antigo"], "nivel": 3, "andares": 4, "mapa": "ruinas",
+	"cripta": {"nomes": ["Cripta Esquecida", "Catacumba Rachada", "Mausoléu Partido", "Ossário Antigo"], "nivel": 3, "andares": 5, "mapa": "ruinas",
 		"grupos": [["esqueleto", "esqueleto"], ["esqueleto", "esqueleto", "esqueleto"], ["esqueleto", "goblin_arqueiro", "goblin_lanceiro"]],
 		"chefe": [{"id": "esqueleto", "nome": "Senhor da Cripta", "vida": 30}, {"id": "esqueleto"}, {"id": "esqueleto"}],
 		"tesouros": ["calice_prata", "calice_prata", "joia_lapidada"], "premio": "joia_lapidada", "recompensa": 250},
-	"forte": {"nomes": ["Forte do Ogro", "Ponte Quebrada", "Paliçada Rubra", "Arena do Bruto"], "nivel": 4, "andares": 4, "mapa": "ruinas",
+	"forte": {"nomes": ["Forte do Ogro", "Ponte Quebrada", "Paliçada Rubra", "Arena do Bruto"], "nivel": 4, "andares": 5, "mapa": "ruinas",
 		"grupos": [["ogro"], ["ogro", "goblin_arqueiro"], ["ogro", "lobo", "lobo"]],
 		"chefe": [{"id": "ogro", "nome": "Quebra-Muralhas", "vida": 48}, {"id": "ogro"}],
 		"tesouros": ["calice_prata", "joia_lapidada"], "premio": "coroa_perdida", "recompensa": 400},
-	"covil": {"nomes": ["Covil das Cinzas", "Garganta em Brasa", "Ninho de Fogo", "Cratera Viva"], "nivel": 5, "andares": 5, "mapa": "covil",
+	"covil": {"nomes": ["Covil das Cinzas", "Garganta em Brasa", "Ninho de Fogo", "Cratera Viva"], "nivel": 5, "andares": 6, "mapa": "covil",
 		"grupos": [["ogro", "esqueleto"], ["ogro", "ogro"], ["esqueleto", "esqueleto", "goblin_arqueiro"]],
 		"chefe": [{"id": "dragao", "nome": "Dragão das Cinzas", "vida": 70}, {"id": "lobo"}, {"id": "lobo"}],
 		"tesouros": ["joia_lapidada", "joia_lapidada", "coroa_perdida"], "premio": "coroa_perdida", "recompensa": 700},

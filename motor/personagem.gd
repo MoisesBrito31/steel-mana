@@ -67,6 +67,11 @@ static func criar(config: Dictionary) -> Personagem:
 	return p
 
 
+## Cartas de Fadiga que o personagem carrega, em qualquer lugar.
+func fadigas() -> int:
+	return baralho.count("fadiga") + mao.count("fadiga") + descarte.count("fadiga")
+
+
 func traco(id: String) -> bool:
 	return monstro != "" and id in MonstrosDB.FICHAS[monstro].tracos
 

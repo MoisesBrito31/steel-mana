@@ -129,12 +129,17 @@ func teste_campanha_expedicao() -> void:
 	var c := _expedicao(5)
 	igual(c.dia, 2, "a viagem leva um dia")
 	ok(not c.pronto(c.herois[0]), "quem viaja não está à disposição")
-	ok(c.descer() != "", "é preciso explorar antes de descer")
-	c.expedicao.andares[0] = [{"tipo": "tesouro", "aberta": false}, {"tipo": "descanso", "aberta": false}, {"tipo": "encontro", "aberta": false}]
+	ok(c.descer() != "", "é preciso achar a escada para descer")
+	for andar: Array in c.expedicao.andares.slice(0, -1):
+		var tipos := andar.map(func(x: Dictionary) -> String: return x.tipo)
+		ok(tipos.size() == 5 and tipos.count("escada") == 1 and tipos.count("encontro") >= CampanhaDB.ENCONTROS_MINIMO, "cinco salas, com uma escada: %s" % [tipos])
+	c.expedicao.andares[0] = [{"tipo": "tesouro", "aberta": false}, {"tipo": "descanso", "aberta": false}, {"tipo": "encontro", "aberta": false}, {"tipo": "escada", "aberta": false}]
 	ok(not c.revelar(0).itens.is_empty() and not c.expedicao.mochila.is_empty(), "o tesouro vai para a mochila")
 	ok(c.revelar(0).erro != "", "a sala não se repete")
+	ok(not c.pode_descer(), "outra sala não serve de escada")
 	c.herois[0].vida = 10
-	c.revelar(1)
+	c.herois[0].fadigas = 2
+	igual(c.revelar(1).curas[c.herois[0].nome], [CampanhaDB.DESCANSO, 1], "o descanso cura e tira uma Fadiga")
 	igual(c.herois[0].vida, 10 + CampanhaDB.DESCANSO, "o descanso cura")
 	c.revelar(2)
 	ok(c.voltar() != "" and c.descer() != "", "não se foge de um encontro aberto")
@@ -142,8 +147,12 @@ func teste_campanha_expedicao() -> void:
 	igual(configs[0].vida, 10 + CampanhaDB.DESCANSO, "o combate usa a vida que sobrou")
 	var luta := Combate.new()
 	luta.iniciar(configs, c.expedicao.combate.mapa, 1)
-	igual([luta.personagens[0].vida, luta.personagens[0].vida_max], [22, 30], "a vida atual não muda a máxima")
-	var r := c.resolver_combate(true, [5, 0, 20])
+	igual([luta.personagens[0].vida, luta.personagens[0].vida_max], [15, 30], "a vida atual não muda a máxima")
+	igual([luta.personagens[0].fadigas(), luta.personagens[2].fadigas()], [1, 0], "a Fadiga acompanha o baralho no combate seguinte")
+	var r := c.resolver_combate(true, [5, 0, 20], [3, 0, 1])
+	igual(c.herois[0].fadigas, 3, "a Fadiga ganha na luta continua")
+	c.revelar(3)
+	ok(c.pode_descer(), "a escada libera a descida")
 	ok(r.caidos.size() == 1 and c.herois[1].caido, "quem zera a vida cai")
 	ok(not r.itens.is_empty(), "os monstros deixam itens")
 	igual(c.de_pe().size(), 2, "o caído não luta mais nesta expedição")
@@ -152,14 +161,14 @@ func teste_campanha_expedicao() -> void:
 	var mochila: Dictionary = c.expedicao.mochila.duplicate()
 	c.chegar()
 	igual(c.deposito, mochila, "a mochila chega ao depósito")
-	igual([c.herois[0].vida, c.herois[1].caido, c.expedicao], [30, true, {}], "quem está de pé se recupera, e o caído precisa de cura")
+	igual([c.herois[0].vida, c.herois[0].fadigas, c.herois[1].caido, c.expedicao], [30, 0, true, {}], "quem está de pé se recupera, e o caído precisa de cura")
 
 
 func teste_campanha_derrota_chefe_e_ladroes() -> void:
 	var c := _expedicao(6)
 	c.expedicao.mochila = {"joia_lapidada": 1}
 	c.expedicao.combate = {"tipo": "encontro", "inimigos": [{"id": "lobo"}], "mapa": "clareira"}
-	var r := c.resolver_combate(false, [0, 0, 0])
+	var r := c.resolver_combate(false, [0, 0, 0], [0, 0, 0])
 	igual(r.perdidos, {"joia_lapidada": 1}, "a derrota perde a mochila")
 	ok(c.expedicao.is_empty() and c.deposito.is_empty() and c.herois.all(func(h: Dictionary) -> bool: return h.caido), "todos caem e voltam à cidade")
 	c = _expedicao(7)
@@ -169,7 +178,7 @@ func teste_campanha_derrota_chefe_e_ladroes() -> void:
 	var configs := c.configs_combate()
 	igual([configs[3].nome, configs[3].vida], ["Lobo Alfa", 18], "o chefe é mais resistente")
 	var antes := c.ouro
-	r = c.resolver_combate(true, [30, 30, 30])
+	r = c.resolver_combate(true, [30, 30, 30], [0, 0, 0])
 	ok(c.calabouco(alvo).is_empty() and c.selados == 1, "vencer o chefe sela o calabouço")
 	igual([c.ouro, c.expedicao.fase], [antes + r.recompensa, "volta"], "a recompensa é paga e o grupo volta")
 	c._sortear_ladroes(1.0)
@@ -179,21 +188,54 @@ func teste_campanha_derrota_chefe_e_ladroes() -> void:
 	ok(c.expedicao.is_empty() and c.deposito.is_empty() and not c.herois[0].caido, "entregar a mochila evita a luta")
 
 
-func teste_campanha_arquivo() -> void:
-	var antes := Campanha.caminho
-	Campanha.caminho = "user://teste_campanha.json"
+func teste_campanha_arquivos() -> void:
+	var antes := [Campanha.pasta, Campanha.antiga]
+	Campanha.pasta = "user://teste_campanhas"
+	Campanha.antiga = "user://teste_campanha_antiga.json"
+	for g: Dictionary in Campanha.guardadas():
+		Campanha.apagar(g.arquivo)
 	var c := _expedicao(8)
+	c.nome = "Primeira"
+	c.herois[0].fadigas = 2
 	c.revelar(0)
 	ok(c.salvar(), "guardar a campanha")
-	var d := Campanha.carregar()
+	var outra := Campanha.nova(9)
+	outra.nome = "Segunda"
+	outra.salvar()
+	ok(c.arquivo != outra.arquivo and Campanha.guardadas().size() == 2, "cada campanha tem o seu arquivo")
+	var d := Campanha.carregar(c.arquivo)
 	for campo in Campanha.CAMPOS:
 		igual(d.get(campo), c.get(campo), "campo guardado: " + campo)
-	var arquivo := FileAccess.open(Campanha.caminho, FileAccess.WRITE)
+	d.ouro = 7
+	d.salvar()
+	igual([Campanha.guardadas().size(), Campanha.carregar(c.arquivo).ouro, Campanha.carregar(outra.arquivo).ouro], [2, 7, outra.ouro], "guardar de novo não mexe nas outras")
+	# A campanha única de antes, sem nome nem Fadiga e com três salas por andar.
+	var velha: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Campanha.pasta.path_join(outra.arquivo)))
+	velha.erase("nome")
+	velha.ouro = 123
+	for h: Dictionary in velha.candidatos:
+		h.erase("fadigas")
+	var arquivo := FileAccess.open(Campanha.antiga, FileAccess.WRITE)
+	arquivo.store_string(JSON.stringify(velha))
+	arquivo.close()
+	igual(Campanha.guardadas().size(), 3, "a campanha antiga entra na lista")
+	ok(not FileAccess.file_exists(Campanha.antiga), "e muda de lugar uma vez só")
+	d = Campanha.carregar("campanha_3.json")
+	igual([d.ouro, d.nome, d.candidatos[0].fadigas], [123, "Campanha", 0], "a antiga abre com os campos novos")
+	c.expedicao.combate = {}
+	c.expedicao.andares[0] = [{"tipo": "tesouro", "aberta": false}, {"tipo": "encontro", "aberta": false}]
+	c.revelar(0)
+	ok(c.pode_descer(), "um andar antigo, sem escada, não prende o grupo")
+	arquivo = FileAccess.open(Campanha.pasta.path_join(c.arquivo), FileAccess.WRITE)
 	arquivo.store_string("estragado")
 	arquivo.close()
-	ok(Campanha.carregar() == null and not Campanha.existe(), "um arquivo ilegível não trava o jogo")
-	DirAccess.remove_absolute(Campanha.caminho + ".ilegivel")
-	Campanha.caminho = antes
+	ok(Campanha.carregar(c.arquivo) == null and Campanha.guardadas().any(func(g: Dictionary) -> bool: return g.has("ilegivel")), "um arquivo ilegível aparece na lista e não trava o jogo")
+	for g: Dictionary in Campanha.guardadas():
+		ok(Campanha.apagar(g.arquivo), "apagar")
+	igual(Campanha.guardadas(), [], "apagadas")
+	DirAccess.remove_absolute(Campanha.pasta)
+	Campanha.pasta = antes[0]
+	Campanha.antiga = antes[1]
 
 
 ## Dois personagens lado a lado, sem cartas, com 20 de cada vigor e prioridade do time 0.

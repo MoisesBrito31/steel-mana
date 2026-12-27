@@ -14,7 +14,7 @@ Em **Montar baralho**, clique em uma carta para adicionar e use o botão direito
 
 Para enfrentar monstros, abra a aba **Monstros** no painel do adversário e use − e + para escolher quantos de cada, até 4 no total. A lista no topo traz cinco grupos prontos, com o nível recomendado para um herói sozinho.
 
-**Campanha**, no menu principal, põe você no comando de uma guilda: contrate na cidade, saia pelo portão, explore calabouços e venda o que trouxer. As regras estão em [docs/campanha.md](docs/campanha.md). Ela é guardada sozinha em `campanha.json`, na mesma pasta dos baralhos.
+**Campanha**, no menu principal, põe você no comando de uma guilda: contrate na cidade, saia pelo portão, explore calabouços e venda o que trouxer. As regras estão em [docs/campanha.md](docs/campanha.md). Dá para manter várias campanhas, cada uma guardada sozinha em um arquivo da pasta `campanhas`, ao lado dos baralhos.
 
 ## Onde mexer
 

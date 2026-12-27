@@ -180,15 +180,19 @@ func perguntar(titulo: String, texto: String, opcoes: Array, itens := {}) -> voi
 
 
 func _abrir_menu() -> void:
-	perguntar("Campanha", "A campanha é guardada sozinha a cada passo.", [
+	perguntar(campanha.nome, "A campanha é guardada sozinha a cada passo. Para trocar de campanha, volte ao menu principal.", [
 		["Continuar", func() -> void: pass],
 		["Menu principal", func() -> void: sair.emit()],
-		["Recomeçar", func() -> void: perguntar("Recomeçar do zero?", "A campanha atual será apagada e não poderá ser recuperada.", [
+		["Recomeçar", func() -> void: perguntar("Recomeçar do zero?", "%s volta ao dia 1, e o progresso não poderá ser recuperado. As outras campanhas não mudam." % campanha.nome, [
 			["Manter a atual", func() -> void: pass], ["Apagar e recomeçar", recomecar]])]])
 
 
 func recomecar() -> void:
-	campanha = Campanha.nova()
+	# Fica no mesmo arquivo e com o mesmo nome.
+	var nova := Campanha.nova()
+	nova.arquivo = campanha.arquivo
+	nova.nome = campanha.nome
+	campanha = nova
 	relatorio = {}
 	local_aberto = ""
 	atualizar()
