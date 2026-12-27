@@ -1,6 +1,6 @@
 # Steel & Mana: regras do jogo
 
-**Versão 2.28.** Regras implementadas no primeiro protótipo.
+**Versão 2.29.** Regras implementadas no primeiro protótipo.
 
 Marcadores como **[P-21]** apontam para uma decisão em aberto em [pendencias.md](pendencias.md). As cartas estão em [cartas.md](cartas.md).
 
@@ -336,7 +336,7 @@ Se todos os personagens de um time estão atordoados, o time passa automaticamen
 
 O jogador alterna entre **Mente** (vigor, truques, habilidades) e **Corpo** (armas, armaduras, escudos, buffs), sem misturar os bancos de dados.
 
-A tela mostra a mão do personagem selecionado e um resumo dos demais. Cartas e vigor não são compartilhados entre personagens. Para trocar de personagem, o jogador clica no retrato ou no boneco dele, ou usa as teclas 1 a 3. Quando o time pode responder, o jogo seleciona sozinho quem tem resposta, mas o jogador pode trocar se mais de um tiver.
+A tela mostra a mão do personagem selecionado e um resumo dos demais. Cartas e vigor não são compartilhados entre personagens. Para trocar de personagem, o jogador clica no retrato ou no boneco dele, ou usa as teclas 1 a 3. A prioridade é do time, e o jogo oferece a vez em rodízio: depois que um personagem age e a prioridade volta, o próximo do time é selecionado. **Passar** vale para o personagem selecionado e leva ao seguinte; o time só passa quando todos passarem ou quando o jogador escolhe **Passar o time todo**. Quando o time pode responder, o jogo seleciona sozinho quem tem resposta, mas o jogador pode trocar se mais de um tiver.
 
 **Personagens:** antes da partida, cada time recebe de 1 a 3 personagens, que podem ser repetidos, escolhidos em uma galeria que mostra classe, nível e equipamento. O jogador pode criar os seus, de nível 1 a 5, e depois editar, copiar ou apagar. Os 11 personagens prontos têm cinco versões cada, do nível 1 ao 5: o estilo e o equipamento são os mesmos, e mudam as habilidades, os truques e o vigor melhorado. O personagem novo recebe um baralho inicial dentro das regras:
 

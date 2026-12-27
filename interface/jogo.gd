@@ -17,6 +17,12 @@ var ia: IA
 ## Pausa antes de cada jogada da IA, para dar tempo de acompanhar.
 var pausa_ia := 0.45
 var _tarefas_ia: Array[int] = []
+## Último personagem de cada time a agir com a prioridade.
+var _ultimo: Array[int] = [-1, -1]
+## A prioridade já chegou ao time e o personagem da vez foi escolhido.
+var _vez_aberta := false
+## Quem já passou nesta prioridade.
+var _passaram: Array[int] = []
 
 var _tabuleiro: Tabuleiro
 var _turno: Label
@@ -84,6 +90,8 @@ func iniciar_partida(configs: Array, semente := -1, mapa := "arena") -> void:
 		_preparacao.queue_free()
 		_preparacao = null
 	ativo = null
+	_ultimo.assign([-1, -1])
+	_vez_aberta = false
 	_montar_tela()
 	combate = Combate.new()
 	combate.registrado.connect(func(texto: String) -> void: _eventos.append({"t": "texto", "texto": texto}))
@@ -376,7 +384,7 @@ func _concluir() -> void:
 		var vivos := combate.do_time(time)
 		ativo = combate.personagens[0] if vivos.is_empty() else vivos[0]
 	if not vez_da_ia() and not combate.acabou:
-		_passar_para_quem_pode()
+		_selecionar_da_vez()
 	if combate.em_janela() or combate.em_descarte():
 		ver_corpo = false
 	if combate.em_deslocar() and not vez_da_ia():
@@ -407,19 +415,51 @@ func _concluir() -> void:
 			_perguntar_carta(topo.titulo, topo.opcoes, escolher)
 
 
-## Com mais de um personagem no time, seleciona quem pode responder ou, na vez do time, quem não está atordoado.
-func _passar_para_quem_pode() -> void:
-	var pode := func(p: Personagem) -> bool: return not p.com_condicao("atordoado", combate.turno)
+## Escolhe quem fica selecionado quando o time precisa decidir. Em uma resposta, é quem pode responder.
+## Quando a prioridade chega, é o personagem seguinte ao último que agiu, para todos terem sua vez.
+func _selecionar_da_vez() -> void:
 	if combate.em_janela():
-		pode = combate.pode_responder
-	elif not combate.pilha.is_empty():
-		return
-	if pode.call(ativo):
-		return
-	for p in combate.do_time(ativo.time):
-		if pode.call(p):
+		if not combate.pode_responder(ativo):
+			for p in combate.do_time(ativo.time):
+				if combate.pode_responder(p):
+					ativo = p
+					return
+	elif combate.pilha.is_empty() and not _vez_aberta:
+		_vez_aberta = true
+		_passaram.clear()
+		var p := _proximo(ativo.time, _ultimo[ativo.time])
+		if p != null:
 			ativo = p
-			return
+
+
+## Próximo do time, em roda, que ainda tem o que fazer e não passou nesta prioridade; ou null.
+func _proximo(time: int, depois_de: int) -> Personagem:
+	var podem := {}
+	for comando in combate.comandos_possiveis(true):
+		if comando.has("p"):
+			podem[comando.p] = true
+	var total := combate.personagens.size()
+	for passo in range(1, total + 1):
+		var p := combate.personagens[posmod(depois_de + passo, total)]
+		if p.time == time and p.vivo() and podem.has(p.indice) and not p.indice in _passaram:
+			return p
+	return null
+
+
+## Quem joga se o personagem selecionado passar, ou null se o time inteiro passar.
+func _depois_de_passar() -> Personagem:
+	var p := _proximo(ativo.time, ativo.indice)
+	return null if p == ativo else p
+
+
+## Passar vale para um personagem. O time só passa quando ninguém mais quiser agir.
+func _passar_personagem() -> void:
+	var p := _depois_de_passar()
+	if p == null:
+		_enviar({"acao": "passar"})
+		return
+	_passaram.append(ativo.indice)
+	_selecionar(p)
 
 
 ## Troca o personagem cuja mão está à mostra. Ataques em curso e escolhas pertencem a um só.
@@ -696,7 +736,16 @@ func _atualizar_acoes() -> void:
 	if engajando:
 		_acoes.add_child(Estilo.botao("Não atacar", func() -> void: _enviar({"acao": "passar"}), "A prioridade passa ao adversário."))
 		return
-	_acoes.add_child(Estilo.colorir(Estilo.botao("Encerrar turno" if adversario_perdeu else "Passar", func() -> void: _enviar({"acao": "passar"}), "O adversário está atordoado: passar termina o turno." if adversario_perdeu else "O turno termina quando os dois passam em sequência."), Estilo.DESTAQUE))
+	var passar_time := Estilo.botao("Encerrar turno" if adversario_perdeu else "Passar", func() -> void: _enviar({"acao": "passar"}), "O adversário está atordoado: passar termina o turno." if adversario_perdeu else "O turno termina quando os dois passam em sequência.")
+	_acoes.add_child(passar_time)
+	var seguinte := _depois_de_passar()
+	if seguinte == null:
+		Estilo.colorir(passar_time, Estilo.DESTAQUE)
+		return
+	if not adversario_perdeu:
+		passar_time.text = "Passar o time todo"
+		_dica.text = "Vez de %s: jogue uma carta, mova ou ataque." % ativo.nome
+	_acoes.add_child(Estilo.colorir(Estilo.botao("Passar", _passar_personagem, "Passa a vez para %s. O time só passa quando todos passarem." % seguinte.nome), Estilo.DESTAQUE))
 
 
 func _texto_janela() -> String:
@@ -957,10 +1006,20 @@ func _atualizar_destaques() -> void:
 func _enviar(comando: Dictionary) -> void:
 	if _animando:
 		return
+	var vigor := false
 	if comando.acao == "carta":
+		vigor = Cartas.obter(combate.personagens[comando.p].mao[comando.i]).tipo == "vigor"
 		_origem = _mao.tirar(comando.i)
+	# Gerar vigor não gasta a vez. O resto encerra a prioridade do time.
+	var antes := [_ultimo.duplicate(), _vez_aberta]
+	if not vigor:
+		if comando.has("p") and combate.pilha.is_empty():
+			_ultimo[combate.personagens[comando.p].time] = comando.p
+		_vez_aberta = false
 	var erro := combate.executar(comando)
 	if erro != "":
+		_ultimo.assign(antes[0])
+		_vez_aberta = antes[1]
 		_origem = Vector2.INF
 		_cancelar()
 		_dica.text = erro
