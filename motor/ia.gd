@@ -281,9 +281,9 @@ func _escolher(c: Combate) -> Dictionary:
 		var v := 0.0
 		match t.motivo:
 			"vigor": v = _falta(p, t.opcoes[i]) + (0.5 if t.opcoes[i] == "D" and _disputa_prioridade(c) else 0.0)
-			"descartar": v = -_utilidade(p, t.opcoes[i])
+			"descartar": v = -_utilidade(c, p, t.opcoes[i])
 			"compra_paga": v = 1.0 - i
-			"buscar": v = _utilidade(p, t.opcoes[i])
+			"buscar": v = _utilidade(c, p, t.opcoes[i])
 		if v > melhor_valor:
 			melhor_valor = v
 			melhor = i
@@ -313,12 +313,12 @@ func _falta(p: Personagem, tipo: String) -> float:
 	return custo + arma - 0.7 * p.reserva[tipo]
 
 
-func _utilidade(p: Personagem, id: String) -> float:
+func _utilidade(c: Combate, p: Personagem, id: String) -> float:
 	var carta := Cartas.obter(id)
 	if carta.tipo == "vigor":
 		return 5.0
 	var requisitos: Array = carta.get("requisitos", [])
-	if id in p.melhorias or carta.has("protege_aliado") \
+	if id in p.melhorias or (carta.has("protege_aliado") and c.do_time(p.time).size() < 2) \
 			or ("sem_armadura" in requisitos and p.armadura != "") \
 			or ("com_escudo" in requisitos and p.escudo == "") \
 			or ("arma_corpo" in requisitos and p.dados_arma().get("tipo", "") != "corpo"):
@@ -338,7 +338,7 @@ func _descartar(c: Combate) -> Dictionary:
 	var notas: Array = []
 	for i in p.mao.size():
 		var carta := Cartas.obter(p.mao[i])
-		var nota := _utilidade(p, p.mao[i])
+		var nota := _utilidade(c, p, p.mao[i])
 		if carta.tipo != "vigor":
 			if carta.has("janelas") or _alcance_ataque(p.mao[i]) > 0:
 				nota += 1.0

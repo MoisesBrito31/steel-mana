@@ -16,6 +16,7 @@ var marcadas: Array[int] = []
 var ia: IA
 ## Pausa antes de cada jogada da IA, para dar tempo de acompanhar.
 var pausa_ia := 0.45
+var _tarefas_ia: Array[int] = []
 
 var _tabuleiro: Tabuleiro
 var _turno: Label
@@ -67,10 +68,7 @@ func _abrir_montagem(time: int, config: Dictionary, nome_salvo: String) -> void:
 	_montagem = Montagem.criar(config, nome_salvo)
 	_montagem.cancelado.connect(_fechar_montagem)
 	_montagem.salvo.connect(func(nome: String) -> void:
-		# O outro time pode estar usando o mesmo personagem, que talvez tenha mudado de nome.
-		for lado in 2:
-			if lado == time or nome_salvo != "" and Preparacao.escolhas[lado].modelo == Preparacao.SALVO + nome_salvo:
-				Preparacao.escolhas[lado] = {"modelo": Preparacao.SALVO + nome}
+		Preparacao.guardar_montado(time, nome_salvo, nome)
 		_fechar_montagem())
 	add_child(_montagem)
 
@@ -92,7 +90,7 @@ func iniciar_partida(configs: Array, semente := -1, mapa := "arena") -> void:
 	combate.ocorreu.connect(func(e: Dictionary) -> void: _eventos.append(e))
 	combate.mudou.connect(_ao_mudar)
 	combate.iniciar(configs, mapa, semente)
-	ia = IA.criar(1) if configs[1].get("ia", false) else null
+	ia = IA.criar(1) if configs.any(func(c: Dictionary) -> bool: return c.get("ia", false)) else null
 	_tabuleiro.preparar(combate.mapa, combate.personagens, configs.map(func(c: Dictionary) -> String: return c.get("classe", "soldado")))
 	_eventos.append({"t": "turno", "turno": 1, "time": combate.prioridade})
 	_ao_mudar()
@@ -216,13 +214,29 @@ func vez_da_ia() -> bool:
 
 func _jogar_ia() -> void:
 	var partida := combate
-	await get_tree().create_timer(pausa_ia).timeout
+	var jogador := ia
+	var pausa := get_tree().create_timer(pausa_ia)
+	# Pensa em segundo plano, para a tela não travar: com times grandes, uma jogada pode levar mais de um segundo.
+	# O combate não muda enquanto isso, porque a vez é da IA.
+	var resposta := {}
+	var tarefa := WorkerThreadPool.add_task(func() -> void: resposta.comando = jogador.decidir(partida))
+	_tarefas_ia.append(tarefa)
+	while not WorkerThreadPool.is_task_completed(tarefa) or pausa.time_left > 0:
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(tarefa)
+	_tarefas_ia.erase(tarefa)
 	# A partida pode ter sido encerrada durante a pausa.
 	if combate == partida and vez_da_ia():
-		var erro := combate.executar(ia.decidir(combate))
+		var erro := combate.executar(resposta.comando)
 		if erro != "":
 			push_error("Jogada inválida da IA: " + erro)
 			combate.executar({"acao": "passar"})
+
+
+func _exit_tree() -> void:
+	for tarefa in _tarefas_ia:
+		WorkerThreadPool.wait_for_task_completion(tarefa)
+	_tarefas_ia.clear()
 
 
 # --- Atualização ---
@@ -352,7 +366,7 @@ func _concluir() -> void:
 	var topo := combate.topo()
 	if vez_da_ia():
 		time = 1 - ia.time
-		if ativo == null or ativo.time != time:
+		if ativo == null or not ativo.vivo() or ativo.time != time:
 			ativo = combate.do_time(time)[0]
 	elif combate.em_escolha() or combate.em_descarte() or combate.em_engajar() or combate.em_deslocar():
 		ativo = topo.p
@@ -361,6 +375,8 @@ func _concluir() -> void:
 			time = 1 - ia.time
 		var vivos := combate.do_time(time)
 		ativo = combate.personagens[0] if vivos.is_empty() else vivos[0]
+	if not vez_da_ia() and not combate.acabou:
+		_passar_para_quem_pode()
 	if combate.em_janela() or combate.em_descarte():
 		ver_corpo = false
 	if combate.em_deslocar() and not vez_da_ia():
@@ -391,6 +407,30 @@ func _concluir() -> void:
 			_perguntar_carta(topo.titulo, topo.opcoes, escolher)
 
 
+## Com mais de um personagem no time, seleciona quem pode responder ou, na vez do time, quem não está atordoado.
+func _passar_para_quem_pode() -> void:
+	var pode := func(p: Personagem) -> bool: return not p.com_condicao("atordoado", combate.turno)
+	if combate.em_janela():
+		pode = combate.pode_responder
+	elif not combate.pilha.is_empty():
+		return
+	if pode.call(ativo):
+		return
+	for p in combate.do_time(ativo.time):
+		if pode.call(p):
+			ativo = p
+			return
+
+
+## Troca o personagem cuja mão está à mostra. Ataques em curso e escolhas pertencem a um só.
+func _selecionar(p: Personagem) -> void:
+	if _animando or combate.acabou or not p.vivo() or p == ativo or p.time != ativo.time \
+			or combate.em_escolha() or combate.em_descarte() or combate.em_engajar() or combate.em_deslocar():
+		return
+	ativo = p
+	_cancelar()
+
+
 func _atualizar() -> void:
 	var time := combate.quem_decide()
 	_turno.text = "Turno %d" % combate.turno
@@ -412,17 +452,23 @@ func _atualizar_painel(lado: int) -> void:
 			_mostrar_resumido(_paineis[lado], p)
 		else:
 			_mostrar_personagem(_paineis[lado], p)
+	if grupo.size() > 1 and ativo in grupo and ativo.vivo() and ativo.monstro == "":
+		_mostrar_itens(_paineis[lado], ativo, Vector2(46, 27))
 
 
 ## Versão curta do painel, para caber um grupo inteiro.
 func _mostrar_resumido(painel: VBoxContainer, p: Personagem) -> void:
 	var linha := HBoxContainer.new()
 	linha.add_theme_constant_override("separation", 8)
-	linha.tooltip_text = _texto_monstro(p)
+	linha.tooltip_text = _texto_resumido(p)
+	linha.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			_selecionar(p))
 	painel.add_child(linha)
 	var moldura := PanelContainer.new()
 	moldura.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	moldura.add_theme_stylebox_override("panel", Estilo.caixa(Color("c8ab78"), Estilo.TIMES[p.time], 2, 2, 2))
+	var aberto := p == ativo and p.monstro == ""
+	moldura.add_theme_stylebox_override("panel", Estilo.caixa(Color("c8ab78"), Estilo.DESTAQUE if aberto else Estilo.TIMES[p.time], 3 if aberto else 2, 2, 2))
 	moldura.add_child(Estilo.imagem(_tabuleiro.peca_de(p).retrato, Vector2(48, 58)))
 	linha.add_child(moldura)
 	var dados := VBoxContainer.new()
@@ -430,8 +476,9 @@ func _mostrar_resumido(painel: VBoxContainer, p: Personagem) -> void:
 	dados.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dados.add_theme_constant_override("separation", 3)
 	linha.add_child(dados)
-	var nome := Estilo.titulo(p.nome, 14)
+	var nome := Estilo.titulo(p.nome, 14, Estilo.DESTAQUE if aberto else Estilo.TEXTO)
 	nome.clip_text = true
+	nome.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	dados.add_child(nome)
 	if not p.vivo():
 		dados.add_child(Estilo.rotulo("Derrotado", 13, Estilo.APAGADO))
@@ -440,7 +487,7 @@ func _mostrar_resumido(painel: VBoxContainer, p: Personagem) -> void:
 	dados.add_child(_barra_vida(p, 16))
 	var numeros := HBoxContainer.new()
 	numeros.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	numeros.add_theme_constant_override("separation", 8)
+	numeros.add_theme_constant_override("separation", 8 if p.monstro != "" else 3)
 	dados.add_child(numeros)
 	for tipo: String in _tipos_vigor(p):
 		numeros.add_child(Gema.criar(tipo, str(p.reserva[tipo]), 24))
@@ -454,10 +501,10 @@ func _tipos_vigor(p: Personagem) -> Array:
 	return p.reserva.keys() if p.monstro == "" else ["M"]
 
 
-## Arma e traços do monstro, para as dicas.
-func _texto_monstro(p: Personagem) -> String:
+## Dica do painel curto: arma e traços do monstro, ou nível e cartas do personagem.
+func _texto_resumido(p: Personagem) -> String:
 	if p.monstro == "":
-		return p.nome
+		return "%s, nível %d\n%d cartas no baralho, %d no descarte" % [p.nome, p.nivel, p.baralho.size(), p.descarte.size()]
 	var texto := "%s\n%s" % [CorposDB.ficha("arma", p.arma).nome, CorposDB.ficha("arma", p.arma).texto]
 	for id: String in MonstrosDB.FICHAS[p.monstro].tracos:
 		texto += "\n%s: %s" % [MonstrosDB.TRACOS[id].nome, MonstrosDB.TRACOS[id].texto]
@@ -506,14 +553,19 @@ func _mostrar_personagem(painel: VBoxContainer, p: Personagem) -> void:
 			grupo.add_child(l)
 		numeros.add_child(grupo)
 
+	_mostrar_itens(painel, p, Vector2(66, 39))
+
+
+## Equipamento, melhorias, traços e efeitos em curso.
+func _mostrar_itens(painel: VBoxContainer, p: Personagem, tamanho: Vector2) -> void:
 	var itens := HFlowContainer.new()
 	itens.add_theme_constant_override("h_separation", 5)
 	itens.add_theme_constant_override("v_separation", 5)
 	painel.add_child(itens)
 	for item in _equipamentos(p):
-		itens.add_child(_miniatura(item.id, "%s\n%s" % [item.nome, item.texto], Estilo.MOLDURAS.soldado))
+		itens.add_child(_miniatura(item.id, "%s\n%s" % [item.nome, item.texto], Estilo.MOLDURAS.soldado, tamanho))
 	for id in p.melhorias:
-		itens.add_child(_miniatura(id, "%s (melhoria ativa)\n%s" % [Cartas.nome(id), Cartas.obter(id).texto], Estilo.DESTAQUE))
+		itens.add_child(_miniatura(id, "%s (melhoria ativa)\n%s" % [Cartas.nome(id), Cartas.obter(id).texto], Estilo.DESTAQUE, tamanho))
 	if p.monstro != "":
 		for id: String in MonstrosDB.FICHAS[p.monstro].tracos:
 			var traco := Estilo.selo(MonstrosDB.TRACOS[id].nome + (" ativa" if id == "furia" and p.furioso else ""), Estilo.MOLDURAS.monstro)
@@ -559,10 +611,10 @@ func _aviso_efeito(nome: String, ate: int, cor: Color) -> Control:
 	return aviso
 
 
-func _miniatura(id: String, dica: String, cor: Color) -> Control:
+func _miniatura(id: String, dica: String, cor: Color, tamanho: Vector2) -> Control:
 	var quadro := PanelContainer.new()
 	quadro.add_theme_stylebox_override("panel", Estilo.caixa(Color.BLACK, cor, 1, 1, 4))
-	quadro.add_child(Estilo.imagem(Estilo.arte(id), Vector2(66, 39)))
+	quadro.add_child(Estilo.imagem(Estilo.arte(id), tamanho))
 	quadro.tooltip_text = dica
 	return quadro
 
@@ -843,8 +895,7 @@ func _ao_clicar_casa(casa: Vector2i) -> void:
 			elif p == ativo and combate.motivo_mover(p) == "":
 				_entrar_modo_mover()
 			else:
-				ativo = p
-				_atualizar()
+				_selecionar(p)
 
 
 ## Clicar em um inimigo ao alcance é um atalho para atacar.
@@ -855,8 +906,14 @@ func _atacar_peca(alvo: Personagem) -> void:
 
 
 func _unhandled_key_input(e: InputEvent) -> void:
-	if e.is_action_pressed("ui_cancel") and _tela != null and not _animando and modo != Modo.LIVRE:
+	if _tela == null or _animando or _sobreposto != null:
+		return
+	if e.is_action_pressed("ui_cancel") and modo != Modo.LIVRE:
 		_cancelar()
+	elif e.is_pressed() and e is InputEventKey and e.keycode >= KEY_1 and e.keycode < KEY_1 + Balanceamento.TIME_MAXIMO:
+		var grupo := combate.personagens.filter(func(p: Personagem) -> bool: return p.time == ativo.time)
+		if e.keycode - KEY_1 < grupo.size():
+			_selecionar(grupo[e.keycode - KEY_1])
 
 
 func _ao_apontar_casa(_casa: Vector2i) -> void:

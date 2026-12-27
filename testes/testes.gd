@@ -1,7 +1,7 @@
 extends SceneTree
 ## Regras:   godot --headless --path <projeto> --script res://testes/testes.gd
 ## IA:       o mesmo comando seguido de "-- ia=0" (0 a 5)
-## Partidas: o mesmo comando seguido de "-- lote=0" (lotes 0 a 3, e 4 com os monstros; podem rodar em paralelo)
+## Partidas: o mesmo comando seguido de "-- lote=0" (lotes 0 a 3, 4 com os monstros e 5 com times; podem rodar em paralelo)
 
 var falhas := 0
 var total := 0
@@ -1113,7 +1113,7 @@ func teste_monstros_dados() -> void:
 	for id: String in MonstrosDB.ENCONTROS:
 		var grupo: Dictionary = MonstrosDB.ENCONTROS[id]
 		var m := Mapa.carregar(grupo.mapa)
-		ok(m.entradas[1].size() >= Balanceamento.TIME_MAXIMO and m.entradas[0].size() == 1, id + ": entradas no mapa")
+		ok(m.entradas[1].size() >= Balanceamento.MONSTROS_MAXIMO and m.entradas[0].size() >= Balanceamento.TIME_MAXIMO, id + ": entradas no mapa")
 		var c := Combate.new()
 		c.iniciar([PersonagensDB.MODELOS.soldado_1.merged({"time": 0})] + MonstrosDB.configs(id), grupo.mapa, 3)
 		igual(c.personagens.size(), grupo.monstros.size() + 1, id + ": todos em campo")
@@ -1130,6 +1130,52 @@ func teste_monstros_grupo_livre() -> void:
 	for p in c.personagens:
 		casas[p.pos] = true
 	igual(casas.size(), 5, "cada um em sua casa")
+
+
+func teste_time_de_personagens() -> void:
+	for id: String in MapasDB.MAPAS:
+		var configs: Array = []
+		for time in 2:
+			for i in Balanceamento.TIME_MAXIMO:
+				configs.append(PersonagensDB.MODELOS.mago_3.merged({"time": time}))
+		var cheio := Combate.new()
+		cheio.iniciar(configs, id, 1)
+		var casas := {}
+		for p in cheio.personagens:
+			ok(cheio.mapa.livre(p.pos), id + ": entrada livre")
+			casas[p.pos] = true
+		igual(casas.size(), 2 * Balanceamento.TIME_MAXIMO, id + ": cabem dois times completos")
+	# Quem não é o alvo só pode responder protegendo o aliado.
+	var c := Combate.new()
+	var base := {"arma": "espada", "armadura": "", "escudo": "", "baralho": []}
+	c.iniciar([base.merged({"nome": "A", "time": 0}), base.merged({"nome": "B", "time": 0}), base.merged({"nome": "C", "time": 1})], "arena", 1)
+	for i in 3:
+		c.personagens[i].pos = [Vector2i(1, 0), Vector2i(0, 0), Vector2i(2, 0)][i]
+		c.personagens[i].reserva = {"F": 20, "D": 20, "I": 20}
+	c.prioridade = 1
+	dar(c, 1, ["reflexo_arcano", "evasao"])
+	dar(c, 0, ["evasao"])
+	igual(c.executar({"acao": "atacar", "p": 2, "modo": 0, "x": 0, "casa": Vector2i(1, 0)}), "", "ataca um do time")
+	ok(c.em_janela() and c.quem_decide() == 0, "time atacado responde")
+	ok(c.pode_responder(c.personagens[0]), "o alvo pode responder")
+	var protege: String = HabilidadesDB.CARTAS.keys().filter(func(id: String) -> bool: return Cartas.obter(id).has("protege_aliado"))[0]
+	c.personagens[1].mao.assign(["evasao"])
+	ok(not c.pode_responder(c.personagens[1]), "o aliado não esquiva pelo alvo")
+	c.personagens[1].mao.assign([protege])
+	ok(c.pode_responder(c.personagens[1]), "o aliado pode proteger")
+	igual(carta(c, 1, protege), "", "aliado protege o alvo")
+	resolver(c)
+	igual(c.personagens[0].vida, c.personagens[0].vida_max, "alvo protegido não perde vida")
+	var ia := IA.criar(0, 1)
+	ok(ia._utilidade(c, c.personagens[1], protege) > 0, "IA guarda a proteção quando tem aliado")
+	c.personagens[0].vida = 0
+	ok(ia._utilidade(c, c.personagens[1], protege) < 0, "IA descarta a proteção quando está só")
+
+
+func teste_nomes_repetidos_no_time() -> void:
+	var configs := [{"nome": "Mago", "time": 0}, {"nome": "Mago", "time": 0}, {"nome": "Soldado", "time": 0}, {"nome": "Mago", "time": 1}]
+	Preparacao._diferenciar(configs)
+	igual(configs.map(func(x: Dictionary) -> String: return x.nome), ["Mago 1 Azul", "Mago 2 Azul", "Soldado", "Mago Vermelho"], "nomes diferentes em campo")
 
 
 func teste_monstros_tracos() -> void:
@@ -1439,6 +1485,11 @@ func partidas_aleatorias(lote: int) -> void:
 			if n % 2 == 0:
 				for i in range(1, configs.size()):
 					configs[i].baralho += MonstrosDB.CARTAS.keys()
+		# O lote 5 põe times de 2 ou 3 personagens contra monstros ou contra outro time.
+		if lote == 5:
+			var azuis := range(2 + n / 2 % 2).map(func(i: int) -> Dictionary: return PersonagensDB.MODELOS[PersonagensDB.id_modelo(modelos[(n + i * 4) % modelos.size()], 1 + n % 5)].duplicate(true).merged({"time": 0}))
+			configs = azuis + (azuis.map(func(x: Dictionary) -> Dictionary: return x.merged({"time": 1}, true)) if n % 2 == 0 else MonstrosDB.configs(encontros[n % encontros.size()]))
+			mapa = "arena" if n % 2 == 0 else MonstrosDB.ENCONTROS[encontros[n % encontros.size()]].mapa
 		var c := Combate.new()
 		c.iniciar(configs, mapa, n)
 		var sorteio := RandomNumberGenerator.new()

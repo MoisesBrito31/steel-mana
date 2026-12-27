@@ -1,6 +1,6 @@
 # Steel & Mana: regras do jogo
 
-**Versão 2.26.** Regras implementadas no primeiro protótipo.
+**Versão 2.28.** Regras implementadas no primeiro protótipo.
 
 Marcadores como **[P-21]** apontam para uma decisão em aberto em [pendencias.md](pendencias.md). As cartas estão em [cartas.md](cartas.md).
 
@@ -10,11 +10,11 @@ RPG tático de cartas em tabuleiro quadriculado. O combate combina movimentaçã
 
 **Tema:** *Steel* (aço) representa as classes guerreiras; *Mana* (magia), as classes mágicas.
 
-**Times:** cada jogador controla um time de 1 a 4 personagens. Cada personagem tem seu próprio baralho. O jogador cuida da preparação e das decisões de combate de todo o time.
+**Times:** cada jogador controla um time de 1 a 3 personagens. Cada personagem tem seu próprio baralho. O jogador cuida da preparação e das decisões de combate de todo o time.
 
 **Modos:** campanha contra a IA e jogador contra jogador online.
 
-**Protótipo atual:** 1 contra 1, contra a IA ou com o mesmo jogador controlando os dois lados, e um herói contra grupos de monstros (seção 16).
+**Protótipo atual:** times de 1 a 3 personagens, contra outro time (da IA ou controlado pelo mesmo jogador) ou contra grupos de monstros (seção 16).
 
 Cada personagem possui classes e níveis, pontos de vida, um arsenal, um baralho montado a partir dele, equipamentos e efeitos persistentes.
 
@@ -33,7 +33,7 @@ As cartas ficam em duas áreas:
 | Vigor | Recurso que paga custos: Força (F), Destreza (D) ou Inteligência (I) |
 | Reserva | Vigor de um personagem já gerado e ainda não gasto. Acumula entre turnos |
 | Mana | Nome temático da magia. Por enquanto é paga com vigor de Inteligência |
-| Time | De 1 a 4 personagens controlados pelo mesmo jogador |
+| Time | De 1 a 3 personagens controlados pelo mesmo jogador |
 | Engajar | Terminar um movimento com um inimigo no alcance da sua arma corpo a corpo |
 | Prioridade | Direito de agir. Passa ao adversário quando uma ação termina |
 | Turno | Ciclo completo, compartilhado por todos os jogadores. "Seu turno" nas cartas é este mesmo turno |
@@ -336,9 +336,9 @@ Se todos os personagens de um time estão atordoados, o time passa automaticamen
 
 O jogador alterna entre **Mente** (vigor, truques, habilidades) e **Corpo** (armas, armaduras, escudos, buffs), sem misturar os bancos de dados.
 
-A tela mostra a mão do personagem selecionado e um resumo dos demais. Cartas e vigor não são compartilhados entre personagens.
+A tela mostra a mão do personagem selecionado e um resumo dos demais. Cartas e vigor não são compartilhados entre personagens. Para trocar de personagem, o jogador clica no retrato ou no boneco dele, ou usa as teclas 1 a 3. Quando o time pode responder, o jogo seleciona sozinho quem tem resposta, mas o jogador pode trocar se mais de um tiver.
 
-**Personagens:** antes da partida, cada time escolhe um personagem em uma galeria que mostra classe, nível e equipamento. O jogador pode criar os seus, de nível 1 a 5, e depois editar, copiar ou apagar. Os 11 personagens prontos têm cinco versões cada, do nível 1 ao 5: o estilo e o equipamento são os mesmos, e mudam as habilidades, os truques e o vigor melhorado. O personagem novo recebe um baralho inicial dentro das regras:
+**Personagens:** antes da partida, cada time recebe de 1 a 3 personagens, que podem ser repetidos, escolhidos em uma galeria que mostra classe, nível e equipamento. O jogador pode criar os seus, de nível 1 a 5, e depois editar, copiar ou apagar. Os 11 personagens prontos têm cinco versões cada, do nível 1 ao 5: o estilo e o equipamento são os mesmos, e mudam as habilidades, os truques e o vigor melhorado. O personagem novo recebe um baralho inicial dentro das regras:
 
 | Nível | Cartas | Vigor | Truques | Habilidades |
 |---|---:|---:|---:|---:|
@@ -405,7 +405,8 @@ Valores provisórios, para ajustar conforme os testes. Ficam em um único arquiv
 | Pontos de vida | 30 |
 | Movimento base | 3 |
 | Nível base inicial | 3 |
-| Personagens por time | 1 a 4 |
+| Personagens por time | 1 a 3 |
+| Monstros por grupo | 1 a 4 |
 
 ## 16. Monstros
 
@@ -437,7 +438,7 @@ São controlados sempre pela IA e seguem as mesmas regras dos personagens: baral
 
 No menu, o jogador monta o grupo com 1 a 4 monstros, iguais ou misturados, ou usa um encontro pronto. O mapa segue o monstro mais forte do grupo.
 
-**Encontros prontos** (o nível é o recomendado para o herói):
+**Encontros prontos** (o nível é o recomendado para um herói sozinho):
 
 | Nível | Encontro | Monstros | Mapa |
 |---|---|---|---|

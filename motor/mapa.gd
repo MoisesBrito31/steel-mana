@@ -16,12 +16,17 @@ static func carregar(id: String) -> Mapa:
 	var dados: Dictionary = MapasDB.MAPAS[id]
 	m.nome = dados.nome
 	m.tamanho = Vector2i(str(dados.linhas[0]).length(), dados.linhas.size())
+	var extras: Array[Array] = [[], []]
 	for y in m.tamanho.y:
 		for x in m.tamanho.x:
 			match str(dados.linhas[y])[x]:
 				"#": m.obstaculos[Vector2i(x, y)] = true
 				"1": m.entradas[0].append(Vector2i(x, y))
 				"2": m.entradas[1].append(Vector2i(x, y))
+				"a": extras[0].append(Vector2i(x, y))
+				"b": extras[1].append(Vector2i(x, y))
+	for time in 2:
+		m.entradas[time].append_array(extras[time])
 	return m
 
 

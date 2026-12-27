@@ -1,28 +1,35 @@
 class_name Preparacao
 extends Control
-## Escolha dos dois personagens, ou do herói e do grupo de monstros, antes da partida.
+## Escolha dos times antes da partida: até três personagens de cada lado, ou um grupo de monstros contra você.
 
 signal pronto(configs: Array, mapa: String)
 signal ajustar_som
 signal editar(time: int, config: Dictionary, nome_salvo: String)
 
 const SALVO := "salvo:"
+const PADRAO: Array[String] = ["soldado_3", "mago_3"]
+const EQUIPAMENTO: Array[String] = ["arma", "armadura", "escudo"]
 
 ## Últimas escolhas, mantidas entre partidas para repetir testes.
 static var contra_ia := true
 static var contra_monstros := false
 ## Quantos de cada monstro, na ordem de MonstrosDB.FICHAS.
 static var grupo := {"lobo": 3}
-static var escolhas: Array[Dictionary] = [{"modelo": "soldado_3"}, {"modelo": "mago_3"}]
+## Personagens de cada time: {modelo, arma, armadura, escudo}. Sem o equipamento, vale o do modelo.
+static var equipes: Array[Array] = [[{"modelo": "soldado_3"}], [{"modelo": "mago_3"}]]
+## Qual personagem de cada time está aberto no painel. Igual ao tamanho do time enquanto um novo é escolhido.
+static var abertos: Array[int] = [0, 0]
 
 var _opcoes: Array[Dictionary] = [{}, {}]
-var _modelos: Array[String] = ["", ""]
 var _fichas: Array[VBoxContainer] = [null, null]
 ## Galeria ou criação aberta por cima.
 var _aberta: Control
 var _aviso := Estilo.rotulo("", 16, Color("ffd9c2"))
 var _vitrine := Tabuleiro.new()
 var _resumos: Array[Label] = [null, null]
+var _titulos: Array[Label] = [null, null]
+var _vagas: Array[HBoxContainer] = [null, null]
+var _tirar: Array[Button] = [null, null]
 ## Lado direito: o segundo personagem ou os monstros.
 var _rival: Control
 var _monstros: Control
@@ -75,7 +82,7 @@ func _ready() -> void:
 		painel.offset_top = 40
 		painel.offset_bottom = 40
 	for time in 2:
-		_restaurar(time)
+		_conferir(time)
 	var base := VBoxContainer.new()
 	base.add_theme_constant_override("separation", 10)
 	add_child(base)
@@ -112,12 +119,25 @@ func _ready() -> void:
 func _criar_lado(time: int) -> Control:
 	var coluna := VBoxContainer.new()
 	coluna.add_theme_constant_override("separation", 10)
-	coluna.add_child(Estilo.titulo("Time " + Combate.NOMES_TIME[time], 18, Estilo.TIMES[time].lightened(0.2)))
+	_titulos[time] = Estilo.titulo("", 18, Estilo.TIMES[time].lightened(0.2))
+	coluna.add_child(_titulos[time])
+	_vagas[time] = HBoxContainer.new()
+	_vagas[time].add_theme_constant_override("separation", 6)
+	_vagas[time].custom_minimum_size.y = 72
+	coluna.add_child(_vagas[time])
 	_fichas[time] = VBoxContainer.new()
 	_fichas[time].add_theme_constant_override("separation", 8)
 	coluna.add_child(_fichas[time])
-	var trocar := Estilo.colorir(Estilo.botao("Escolher personagem", _abrir_galeria.bind(time)), Estilo.DESTAQUE)
-	coluna.add_child(trocar)
+	var linha := HBoxContainer.new()
+	linha.add_theme_constant_override("separation", 8)
+	coluna.add_child(linha)
+	var trocar := Estilo.colorir(Estilo.botao("Trocar personagem", func() -> void: _abrir_galeria(time, abertos[time])), Estilo.DESTAQUE)
+	trocar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	linha.add_child(trocar)
+	_tirar[time] = Estilo.botao("Tirar", func() -> void:
+		equipes[time].remove_at(abertos[time])
+		_conferir(time), "Tira este personagem do time.")
+	linha.add_child(_tirar[time])
 	var grade := GridContainer.new()
 	grade.columns = 2
 	grade.add_theme_constant_override("h_separation", 12)
@@ -126,8 +146,11 @@ func _criar_lado(time: int) -> Control:
 	_adicionar(grade, time, "arma", "Arma", CorposDB.ARMAS, "")
 	_adicionar(grade, time, "armadura", "Armadura", CorposDB.ARMADURAS, "Nenhuma")
 	_adicionar(grade, time, "escudo", "Escudo", CorposDB.ESCUDOS, "Nenhum")
-	for chave: String in ["arma", "armadura", "escudo"]:
-		_opcoes[time][chave].item_selected.connect(func(_i: int) -> void: _atualizar_vitrine())
+	for chave in EQUIPAMENTO:
+		_opcoes[time][chave].item_selected.connect(func(i: int) -> void:
+			equipes[time][abertos[time]][chave] = _opcoes[time][chave].get_item_metadata(i)
+			_atualizar_vagas(time)
+			_atualizar_vitrine())
 	_resumos[time] = Estilo.rotulo("", 13, Estilo.APAGADO)
 	coluna.add_child(_resumos[time])
 	var botoes := HBoxContainer.new()
@@ -135,7 +158,7 @@ func _criar_lado(time: int) -> Control:
 	var montar := Estilo.botao("Montar baralho", _montar.bind(time), "Edita as cartas, a classe e o equipamento deste personagem.")
 	montar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	botoes.add_child(montar)
-	botoes.add_child(Estilo.botao("Criar novo", _abrir_criacao.bind(time)))
+	botoes.add_child(Estilo.botao("Criar novo", func() -> void: _abrir_criacao(time, abertos[time])))
 	coluna.add_child(botoes)
 	return coluna
 
@@ -231,11 +254,11 @@ func _atualizar_monstros() -> void:
 		_contadores[id].numero.text = str(quantos)
 		_contadores[id].numero.modulate.a = 1.0 if quantos > 0 else 0.4
 		_contadores[id].menos.disabled = quantos == 0
-		_contadores[id].mais.disabled = ids.size() >= Balanceamento.TIME_MAXIMO
+		_contadores[id].mais.disabled = ids.size() >= Balanceamento.MONSTROS_MAXIMO
 	for filho in _ficha_encontro.get_children():
 		_ficha_encontro.remove_child(filho)
 		filho.queue_free()
-	var texto := "%d de no máximo %d monstros." % [ids.size(), Balanceamento.TIME_MAXIMO]
+	var texto := "%d de no máximo %d monstros." % [ids.size(), Balanceamento.MONSTROS_MAXIMO]
 	_prontos.select(0)
 	for i in range(1, _prontos.item_count):
 		var dados: Dictionary = MonstrosDB.ENCONTROS[_prontos.get_item_metadata(i)]
@@ -302,10 +325,34 @@ static func _config(modelo: String) -> Dictionary:
 	return banco.get(modelo if nome == "" else nome, {}).duplicate(true)
 
 
-func _aplicar_modelo(time: int, modelo: String) -> void:
-	_modelos[time] = modelo
-	var config := _config(modelo)
-	for chave: String in ["arma", "armadura", "escudo"]:
+## Configuração de um personagem do time, com o equipamento escolhido no menu.
+static func _config_equipada(escolha: Dictionary) -> Dictionary:
+	var config := _config(escolha.modelo)
+	for chave in EQUIPAMENTO:
+		config[chave] = escolha.get(chave, config[chave])
+	return config
+
+
+## Troca por um personagem pronto quem não existe mais e mostra o que está aberto.
+func _conferir(time: int) -> void:
+	for i in equipes[time].size():
+		if _config(equipes[time][i].modelo).is_empty():
+			equipes[time][i] = {"modelo": PADRAO[time]}
+	_mostrar(time, mini(abertos[time], equipes[time].size() - 1))
+
+
+## Põe o personagem na vaga; a primeira vaga livre aumenta o time.
+func _colocar(time: int, vaga: int, modelo: String) -> void:
+	if vaga == equipes[time].size():
+		equipes[time].append({})
+	equipes[time][vaga] = {"modelo": modelo}
+	_mostrar(time, vaga)
+
+
+func _mostrar(time: int, vaga: int) -> void:
+	abertos[time] = vaga
+	var config := _config_equipada(equipes[time][vaga])
+	for chave in EQUIPAMENTO:
 		_selecionar(_opcoes[time][chave], config[chave])
 	for filho in _fichas[time].get_children():
 		filho.queue_free()
@@ -315,51 +362,70 @@ func _aplicar_modelo(time: int, modelo: String) -> void:
 	var selos := Estilo.selos_personagem(config)
 	selos.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_fichas[time].add_child(selos)
+	var e := Estatisticas.calcular(config.baralho)
+	_resumos[time].text = "%d cartas, %d de vigor" % [e.total, e.vigor]
+	var quantos := equipes[time].size()
+	_titulos[time].text = "Time %s (%d de %d)" % [Combate.NOMES_TIME[time], quantos, Balanceamento.TIME_MAXIMO]
+	_tirar[time].disabled = quantos == 1
 	_aviso.text = ""
+	_atualizar_vagas(time)
 	_atualizar_vitrine()
 
 
-## Mostra no cenário o combatente de cada lado e resume os baralhos.
+## Retratos do time: clicar abre o personagem no painel, e o + chama mais um.
+func _atualizar_vagas(time: int) -> void:
+	for filho in _vagas[time].get_children():
+		_vagas[time].remove_child(filho)
+		filho.queue_free()
+	for i in equipes[time].size():
+		var config := _config_equipada(equipes[time][i])
+		var b := _criar_vaga(time, i == abertos[time], _mostrar.bind(time, i))
+		b.tooltip_text = "%s, nível %d" % [config.nome, config.nivel]
+		var p := Personagem.criar(config)
+		p.time = time
+		var estudio := Tabuleiro.estudio_de(p, config.classe, Vector2i(136, 152), Vector3(0, 1.12 if config.classe == "mago" else 1.05, 0), 1.0)
+		b.add_child(estudio)
+		var foto := Estilo.imagem(estudio.get_texture(), Vector2.ZERO)
+		foto.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(foto)
+		foto.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 3)
+	if equipes[time].size() < Balanceamento.TIME_MAXIMO:
+		var mais := _criar_vaga(time, false, func() -> void: _abrir_galeria(time, equipes[time].size()))
+		mais.text = "+"
+		mais.tooltip_text = "Adiciona um personagem ao time."
+		mais.add_theme_font_size_override("font_size", 30)
+
+
+func _criar_vaga(time: int, aberta: bool, ao_clicar: Callable) -> Button:
+	var b := Estilo.botao("", ao_clicar)
+	b.custom_minimum_size = Vector2(66, 72)
+	var cor: Color = Estilo.TIMES[time]
+	b.add_theme_stylebox_override("normal", Estilo.caixa(Color("c8ab78") if aberta else cor.darkened(0.7), Estilo.DESTAQUE if aberta else cor.darkened(0.2), 3 if aberta else 2, 0, 4))
+	for estado: String in ["hover", "pressed"]:
+		b.add_theme_stylebox_override(estado, Estilo.caixa(cor.darkened(0.4), Estilo.DESTAQUE, 3, 0, 4))
+	_vagas[time].add_child(b)
+	return b
+
+
+## Mostra no cenário os combatentes de cada lado.
 func _atualizar_vitrine() -> void:
-	var configs: Array = []
-	for time in 2:
-		if _modelos[time] == "":
-			return
-		var config := _config_com_equipamento(time)
-		configs.append(config)
-		var e := Estatisticas.calcular(config.baralho)
-		_resumos[time].text = "%d cartas, %d de vigor" % [e.total, e.vigor]
-	_vitrine.mostrar_na_vitrine([configs[0]] + MonstrosDB.configs_de(_ids_grupo()) if contra_monstros else configs)
-
-
-func _restaurar(time: int) -> void:
-	var escolha := escolhas[time]
-	if _config(escolha.modelo).is_empty():
-		escolha = {"modelo": ["soldado_3", "mago_3"][time]}
-	_aplicar_modelo(time, escolha.modelo)
-	for chave: String in ["arma", "armadura", "escudo"]:
-		if escolha.has(chave):
-			_selecionar(_opcoes[time][chave], escolha[chave])
-	_atualizar_vitrine()
-
-
-func _guardar() -> void:
-	for time in 2:
-		escolhas[time].modelo = _modelos[time]
-		for chave: String in _opcoes[time]:
-			escolhas[time][chave] = _opcoes[time][chave].get_selected_metadata()
-
-
-func _config_com_equipamento(time: int) -> Dictionary:
-	var config := _config(_modelos[time])
-	for chave: String in ["arma", "armadura", "escudo"]:
-		config[chave] = _opcoes[time][chave].get_selected_metadata()
-	return config
+	_vitrine.mostrar_na_vitrine(equipes[0].map(_config_equipada),
+		MonstrosDB.configs_de(_ids_grupo()) if contra_monstros else equipes[1].map(_config_equipada))
 
 
 func _montar(time: int) -> void:
-	_guardar()
-	editar.emit(time, _config_com_equipamento(time), _nome_salvo(_modelos[time]))
+	var escolha: Dictionary = equipes[time][abertos[time]]
+	editar.emit(time, _config_equipada(escolha), _nome_salvo(escolha.modelo))
+
+
+## O personagem montado ou renomeado volta para a vaga aberta e para as outras que o usavam.
+static func guardar_montado(time: int, antigo: String, nome: String) -> void:
+	if abertos[time] == equipes[time].size():
+		equipes[time].append({"modelo": ""})
+	for lado in 2:
+		for i in equipes[lado].size():
+			if lado == time and i == abertos[time] or antigo != "" and equipes[lado][i].modelo == SALVO + antigo:
+				equipes[lado][i] = {"modelo": SALVO + nome}
 
 
 # --- Escolher e criar ---
@@ -376,29 +442,29 @@ func _fechar() -> void:
 		_aberta = null
 
 
-func _abrir_galeria(time: int) -> void:
-	var g := Galeria.criar_para(time, _modelos[time])
+## vaga: posição do time que vai receber o personagem.
+func _abrir_galeria(time: int, vaga: int) -> void:
+	var g := Galeria.criar_para(time, equipes[time][vaga].modelo if vaga < equipes[time].size() else "")
 	g.fechado.connect(_fechar)
-	g.criar.connect(_abrir_criacao.bind(time))
+	g.criar.connect(_abrir_criacao.bind(time, vaga))
 	g.escolhido.connect(func(modelo: String) -> void:
 		_fechar()
-		_aplicar_modelo(time, modelo))
+		_colocar(time, vaga, modelo))
 	g.editar.connect(func(modelo: String, copia: bool) -> void:
-		_guardar()
+		abertos[time] = vaga
 		editar.emit(time, _config(modelo), "" if copia else _nome_salvo(modelo)))
 	g.apagado.connect(func(_nome: String) -> void:
 		for lado in 2:
-			if _config(_modelos[lado]).is_empty():
-				_aplicar_modelo(lado, ["soldado_3", "mago_3"][lado]))
+			_conferir(lado))
 	_abrir(g)
 
 
-func _abrir_criacao(time: int) -> void:
+func _abrir_criacao(time: int, vaga: int) -> void:
 	var c := Criacao.new()
 	c.fechado.connect(_fechar)
 	c.criado.connect(func(nome: String, montar: bool) -> void:
 		_fechar()
-		_aplicar_modelo(time, SALVO + nome)
+		_colocar(time, vaga, SALVO + nome)
 		if montar:
 			_montar(time))
 	_abrir(c)
@@ -407,24 +473,36 @@ func _abrir_criacao(time: int) -> void:
 func _comecar() -> void:
 	var configs: Array = []
 	for time in (1 if contra_monstros else 2):
-		var config := _config_com_equipamento(time)
-		config.time = time
-		config.ia = contra_ia and time == 1
-		var erros := Personagem.validar(config)
-		if not erros.is_empty():
-			_aviso.text = "Time %s: %s%s" % [Combate.NOMES_TIME[time], erros[0], "" if Personagem.excessos(config.baralho).is_empty() else " Ajuste em Montar baralho."]
-			return
-		configs.append(config)
-	if contra_monstros:
-		var ids := _ids_grupo()
-		if ids.is_empty():
-			_aviso.text = "Escolha pelo menos um monstro."
-			return
-		_guardar()
-		pronto.emit(configs + MonstrosDB.configs_de(ids), MonstrosDB.mapa_de(ids))
+		for i in equipes[time].size():
+			var config := _config_equipada(equipes[time][i])
+			config.time = time
+			config.ia = contra_ia and time == 1
+			var erros := Personagem.validar(config)
+			if not erros.is_empty():
+				_mostrar(time, i)
+				_aviso.text = "%s: %s%s" % [config.nome, erros[0], "" if Personagem.excessos(config.baralho).is_empty() else " Ajuste em Montar baralho."]
+				return
+			configs.append(config)
+	_diferenciar(configs)
+	if not contra_monstros:
+		pronto.emit(configs, "arena")
 		return
-	if configs[0].nome == configs[1].nome:
-		configs[0].nome += " Azul"
-		configs[1].nome += " Vermelho"
-	_guardar()
-	pronto.emit(configs, "arena")
+	var ids := _ids_grupo()
+	if ids.is_empty():
+		_aviso.text = "Escolha pelo menos um monstro."
+		return
+	pronto.emit(configs + MonstrosDB.configs_de(ids), MonstrosDB.mapa_de(ids))
+
+
+## Nomes repetidos ganham um número, se estiverem no mesmo time, e o nome do time, se estiverem nos dois.
+static func _diferenciar(configs: Array) -> void:
+	var nomes := configs.map(func(c: Dictionary) -> String: return c.nome)
+	var vistos := {}
+	for i in configs.size():
+		var do_time := range(configs.size()).filter(func(k: int) -> bool: return nomes[k] == nomes[i] and configs[k].time == configs[i].time).size()
+		if do_time > 1:
+			var chave := "%s/%d" % [nomes[i], configs[i].time]
+			vistos[chave] = vistos.get(chave, 0) + 1
+			configs[i].nome += " %d" % vistos[chave]
+		if nomes.count(nomes[i]) > do_time:
+			configs[i].nome += " " + Combate.NOMES_TIME[configs[i].time]

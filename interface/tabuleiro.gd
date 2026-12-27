@@ -77,20 +77,21 @@ func preparar_vitrine() -> void:
 	preparar(livre, [], [])
 
 
-func mostrar_na_vitrine(configs: Array) -> void:
+## Os dois lados ficam espelhados, cada um com até quatro bonecos.
+func mostrar_na_vitrine(azuis: Array, vermelhos: Array) -> void:
 	for peca in _pecas:
 		peca.queue_free()
 	_pecas.clear()
-	var fila: Array[Vector3] = [Vector3(6, 0, 5)]
-	match configs.size():
-		3: fila = [Vector3(5.6, 0, 5.5), Vector3(6.0, 0, 4.3)]
-		5: fila = [Vector3(5.6, 0, 6.1), Vector3(6.1, 0, 5.1), Vector3(5.5, 0, 4.2), Vector3(4.9, 0, 3.0)]
-		4: fila = [Vector3(5.6, 0, 6.0), Vector3(6.0, 0, 4.9), Vector3(5.2, 0, 3.6)]
-	for i in configs.size():
-		var p := Personagem.criar(configs[i])
-		p.time = mini(i, 1)
-		_criar_boneco(p, configs[i].get("classe", "soldado"))
-		_pecas[i].position = ponto(Vector2i.ZERO) + (Vector3(4, 0, 5) if i == 0 else fila[i - 1])
+	for time in 2:
+		var configs := [azuis, vermelhos][time] as Array
+		var fila: Array = [[Vector3(1, 0, 5)], [Vector3(1.1, 0, 5.4), Vector3(0.5, 0, 4.2)],
+			[Vector3(0.6, 0, 6.0), Vector3(1.0, 0, 4.9), Vector3(0.4, 0, 3.6)],
+			[Vector3(0.6, 0, 6.1), Vector3(1.1, 0, 5.1), Vector3(0.5, 0, 4.2), Vector3(0.6, 0, 2.9)]][configs.size() - 1] if not configs.is_empty() else []
+		for i in configs.size():
+			var p := Personagem.criar(configs[i])
+			p.time = time
+			_criar_boneco(p, configs[i].get("classe", "soldado"))
+			_pecas.back().position = ponto(Vector2i.ZERO) + Vector3(5 + fila[i].x * (-1 if time == 0 else 1), 0, fila[i].z)
 
 
 # --- Construção ---

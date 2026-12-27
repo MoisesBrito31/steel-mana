@@ -11,7 +11,9 @@ const VIGOR_PASSIVO := 1
 const VIGOR_MINIMO := 0.4
 const LENTIDAO := 2
 ## Máximo de personagens em um time.
-const TIME_MAXIMO := 4
+const TIME_MAXIMO := 3
+## Máximo de monstros em um grupo.
+const MONSTROS_MAXIMO := 4
 ## Vida perdida no fim de cada turno por quem está envenenado.
 const VENENO := 2
 ## Quanto o segundo golpe da Explosão de Vigor custa a menos.

@@ -941,12 +941,16 @@ func _passo(t: Dictionary) -> bool:
 func _tem_resposta(t: Dictionary) -> bool:
 	if t.ref.has("alvo") and not t.ref.alvo.vivo():
 		return false
-	for p in do_time(t.time):
-		if motivo_escudo(p, true) == "":
+	return do_time(t.time).any(pode_responder)
+
+
+## O personagem tem alguma resposta para a janela aberta, contando o vigor da mão?
+func pode_responder(p: Personagem) -> bool:
+	if motivo_escudo(p, true) == "":
+		return true
+	for i in p.mao.size():
+		if Cartas.obter(p.mao[i]).tipo != "vigor" and motivo_carta(p, i, true) == "":
 			return true
-		for i in p.mao.size():
-			if Cartas.obter(p.mao[i]).tipo != "vigor" and motivo_carta(p, i, true) == "":
-				return true
 	return false
 
 
