@@ -5,6 +5,8 @@ extends MarginContainer
 
 signal salvo(nome: String)
 signal cancelado
+## Só na campanha: o baralho pronto, que não vai para os baralhos salvos.
+signal montado(cartas: Array)
 
 const MAXIMO := 20
 const ESCALA := 0.72
@@ -20,6 +22,8 @@ var config := {}
 var quantidades := {}
 
 var _nome_original := ""
+## Na campanha, só entram as cartas aprendidas, e a classe, o nível e o equipamento são mudados na cidade.
+var _na_campanha := false
 ## Filtros ligados. No mesmo grupo basta uma opção servir; grupos diferentes se somam.
 var _filtros := {"origem": [], "vigor": [], "nivel": [], "subtipo": []}
 var _botoes_filtro: Array[Button] = []
@@ -75,6 +79,12 @@ static func criar(base: Dictionary, nome_salvo: String) -> Montagem:
 	return m
 
 
+static func criar_na_campanha(heroi: Dictionary) -> Montagem:
+	var m := criar(heroi, heroi.nome)
+	m._na_campanha = true
+	return m
+
+
 func _ready() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -82,6 +92,10 @@ func _ready() -> void:
 		add_theme_constant_override("margin_" + borda, 12)
 	for banco: Dictionary in [VigorDB.CARTAS, TruquesDB.CARTAS, HabilidadesDB.CARTAS]:
 		_ids.append_array(banco.keys())
+	if _na_campanha:
+		_ids = _ids.filter(func(id: String) -> bool:
+			var carta := Cartas.obter(id)
+			return carta.get("classe", config.classe) == config.classe and (carta.tipo != "habilidade" or id in config.habilidades))
 	var colunas := HBoxContainer.new()
 	colunas.add_theme_constant_override("separation", 10)
 	add_child(colunas)
@@ -442,7 +456,7 @@ func _atualizar_espacos() -> void:
 		b.set_pressed_no_signal(espaco == _espaco_aberto)
 		var id: String = config[espaco]
 		var nome: String = ESPACOS[espaco][1]
-		b.tooltip_text = "Clique para trocar."
+		b.tooltip_text = "Troque na Guilda, em Equipar." if _na_campanha else "Clique para trocar."
 		if id != "":
 			var ficha := CorposDB.ficha(espaco, id)
 			nome = ficha.nome
@@ -676,8 +690,12 @@ func _criar_lateral(pai: Control) -> void:
 	_nome.text = _nome_original if _nome_original != "" else _nome_padrao
 	_nome.max_length = 28
 	_nome.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_nome.editable = not _na_campanha
 	linha.add_child(_nome)
 	linha = _linha(coluna)
+	linha.visible = not _na_campanha
+	if _na_campanha:
+		coluna.add_child(Estilo.rotulo("%s, nível %d" % [config.estilo, config.nivel], 14, Estilo.APAGADO))
 	linha.add_child(Estilo.rotulo("Classe", 14))
 	var grupo := ButtonGroup.new()
 	for classe in PersonagensDB.CLASSES:
@@ -704,6 +722,7 @@ func _criar_lateral(pai: Control) -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.clip_contents = true
 		b.pressed.connect(func() -> void: _abrir_arsenal("" if _espaco_aberto == espaco else espaco))
+		b.disabled = _na_campanha
 		linha.add_child(b)
 		_espacos[espaco] = b
 	_atualizar_espacos()
@@ -867,7 +886,7 @@ func _atualizar() -> void:
 	var cartas := baralho()
 	_mostrar_resumo(Estatisticas.calcular(cartas), cartas)
 	var avisos := Personagem.avisos({"nivel": int(_nivel.value), "baralho": cartas})
-	var texto := "" if avisos.is_empty() else "Fora das regras (permitido para teste):\n" + "\n".join(avisos)
+	var texto := "" if avisos.is_empty() else ("Corrija para salvar:\n" if _na_campanha else "Fora das regras (permitido para teste):\n") + "\n".join(avisos)
 	var excessos := Personagem.excessos(cartas)
 	if not excessos.is_empty():
 		texto = "Retire as cópias a mais para salvar:\n" + "\n".join(excessos) + ("" if texto == "" else "\n" + texto)
@@ -942,6 +961,13 @@ func _barra(e: Dictionary) -> Control:
 func _salvar() -> void:
 	var nome := _nome.text.strip_edges()
 	var cartas := baralho()
+	if _na_campanha:
+		var recusas := Campanha.recusas_baralho(config, cartas)
+		if recusas.is_empty():
+			montado.emit(cartas)
+		else:
+			_erro.text = recusas[0]
+		return
 	var recusa := BaralhosSalvos.motivo_nome(nome, _nome_original)
 	if recusa != "":
 		_erro.text = recusa

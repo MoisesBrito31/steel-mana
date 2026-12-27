@@ -45,7 +45,9 @@ Estas dúvidas não tinham resposta nem sugestão. As regras abaixo valem para o
 
 ## Podem esperar
 
-- **P-21. Progressão:** aquisição de habilidades, nível máximo, redistribuição de vigor e vários baralhos por personagem. Será decidida após os testes.
+- **P-21. Progressão:** a campanha já define o nível máximo (5) e como se aprendem habilidades. Falta decidir se cada personagem terá vários baralhos guardados.
+- **P-40. Invasão da cidade:** quando acontece, como se escolhe o time reserva e o que se perde. Ver [campanha.md](campanha.md).
+- **P-41. Forja:** receitas de armas e artefatos com os ingredientes dos monstros.
 - **P-39. Classe Ranger:** terceira classe, focada em Destreza. Até lá, os baralhos de Soldado focados em Destreza (Destreza e Arqueiro) ficam como estão, sem vigor melhorado puro de Destreza.
 - **P-22. Nome da carta "Toque":** pelo efeito, parece ser "TOC". Só importa se a carta voltar.
 - **P-23. Condições reais como "Doença":** se TDAH e TOC voltarem, nomes fictícios evitam incomodar parte do público.

@@ -1,6 +1,6 @@
 # Steel & Mana
 
-RPG tático de cartas em Godot 4.8. Protótipo com times de 1 a 3 personagens, contra outro time (da IA ou controlado por você) ou contra grupos de monstros.
+RPG tático de cartas em Godot 4.8. Protótipo com times de 1 a 3 personagens, contra outro time (da IA ou controlado por você) ou contra grupos de monstros, e a primeira base da campanha.
 
 ## Jogar
 
@@ -14,6 +14,8 @@ Em **Montar baralho**, clique em uma carta para adicionar e use o botão direito
 
 Para enfrentar monstros, abra a aba **Monstros** no painel do adversário e use − e + para escolher quantos de cada, até 4 no total. A lista no topo traz cinco grupos prontos, com o nível recomendado para um herói sozinho.
 
+**Campanha**, no menu principal, põe você no comando de uma guilda: contrate na cidade, saia pelo portão, explore calabouços e venda o que trouxer. As regras estão em [docs/campanha.md](docs/campanha.md). Ela é guardada sozinha em `campanha.json`, na mesma pasta dos baralhos.
+
 ## Onde mexer
 
 | O que mudar | Arquivo |
@@ -24,6 +26,9 @@ Para enfrentar monstros, abra a aba **Monstros** no painel do adversário e use 
 | Monstros, cartas deles e encontros | `dados/monstros_db.gd` |
 | Bonecos dos monstros | `interface/monstro.gd` |
 | Mapas | `dados/mapas_db.gd` |
+| Preços, itens e calabouços da campanha | `dados/campanha_db.gd` |
+| Regras da campanha | `motor/campanha.gd` |
+| Desenhos da cidade, do mapa e dos itens | `arte/campanha/<id>.svg` |
 | Ilustração das cartas | `arte/cartas/<id>.svg`, ou um `.png` com o mesmo nome |
 | Bonecos: corpo, roupas e movimentos | `interface/boneco.gd` |
 | Armas e escudos 3D | `interface/modelos.gd` |

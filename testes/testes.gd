@@ -38,6 +38,164 @@ func igual(obtido: Variant, esperado: Variant, texto: String) -> void:
 	ok(obtido == esperado, "%s (esperado %s, obtido %s)" % [texto, esperado, obtido])
 
 
+# --- Campanha ---
+
+func teste_campanha_guilda_e_dias() -> void:
+	var c := Campanha.nova(3)
+	igual(c.candidatos.size(), CampanhaDB.CANDIDATOS, "a guilda abre com candidatos")
+	igual(c.calaboucos.size(), CampanhaDB.ABERTOS_INICIAIS, "calabouços iniciais")
+	ok(c.candidatos[0].classe == "soldado" and c.candidatos[1].classe == "mago", "há sempre um soldado e um mago")
+	ok(c.candidatos[0].preco + c.candidatos[1].preco <= CampanhaDB.OURO_INICIAL, "o ouro inicial paga dois aventureiros")
+	var h: Dictionary = c.candidatos[0]
+	var antes := c.ouro
+	igual(c.contratar(h.id), "", "contratar")
+	igual(c.ouro, antes - h.preco, "a contratação é paga")
+	ok(c.contratar(h.id) != "", "não se contrata duas vezes")
+	c.ouro = 1000
+	h.caido = true
+	ok(c.treinar(h.id) != "", "caído não treina")
+	igual(c.curar(h.id), "", "enfermaria")
+	igual(c.ouro, 1000 - c.custo_cura(h), "a cura é paga")
+	ok(c.curar(h.id) != "", "não se paga a cura duas vezes")
+	for i in CampanhaDB.DIAS_CURA:
+		ok(h.caido, "a cura leva dias")
+		c.passar_dia()
+	ok(not h.caido and c.pronto(h), "a cura termina")
+	igual(c.treinar(h.id), "", "treino de nível")
+	for i in CampanhaDB.DIAS_TREINO:
+		c.passar_dia()
+	igual(h.nivel, 2, "o treino sobe o nível")
+	var carta: String = c.licoes(h)[0]
+	igual(c.aprender(h.id, carta), "", "aprender habilidade")
+	c.passar_dia()
+	ok(carta in h.habilidades and not carta in c.licoes(h), "a habilidade entra no arsenal")
+	c.ouro = 0
+	ok(c.dispensar(h.id) != "", "a dispensa tem multa")
+	c.ouro = c.multa(h)
+	igual(c.dispensar(h.id), "", "dispensar")
+	igual([c.ouro, c.herois.size()], [0, 0], "a multa é paga e o aventureiro sai")
+	ok(c.faliu(), "sem ninguém e sem ouro, a campanha acaba")
+	c.deposito = {"coroa_perdida": 1}
+	ok(not c.faliu(), "o que há para vender ainda conta")
+
+
+func teste_campanha_mercado_e_baralho() -> void:
+	var c := Campanha.nova(3)
+	c.ouro = 1000
+	var h := c._criar_candidato(1, "soldado")
+	h.merge({"arma": "espada", "escudo": "escudo_madeira", "armadura": ""}, true)
+	c.herois.append(h)
+	ok(c.equipar(h.id, "arma", "martelo") != "", "só se equipa o que está no depósito")
+	igual(c.comprar("martelo"), "", "comprar")
+	igual(c.ouro, 1000 - CampanhaDB.PRECOS.martelo, "a compra é paga")
+	igual(c.equipar(h.id, "arma", "martelo"), "", "equipar")
+	igual([h.arma, h.escudo], ["martelo", ""], "a arma de duas mãos tira o escudo")
+	igual(c.deposito, {"espada": 1, "escudo_madeira": 1}, "o que saiu volta ao depósito")
+	ok(c.equipar(h.id, "escudo", "escudo_madeira") != "", "duas mãos impedem o escudo")
+	ok(c.equipar(h.id, "arma", "") != "", "ninguém fica desarmado")
+	var antes := c.ouro
+	c.deposito.pele_lobo = 3
+	igual(c.vender("pele_lobo", 3), "", "vender")
+	igual(c.ouro, antes + 3 * CampanhaDB.ITENS.pele_lobo.valor, "a venda é recebida")
+	ok(c.vender("pele_lobo") != "", "não se vende o que não se tem")
+	ok(c.montar(h.id, h.baralho + ["combo"]) != "", "só entram habilidades aprendidas")
+	igual(c.montar(h.id, h.baralho), "", "o baralho de origem é válido")
+	for id: String in CampanhaDB.PRECOS:
+		ok(CampanhaDB.valor(id) < CampanhaDB.PRECOS[id], "revender dá prejuízo: " + id)
+		ok(CampanhaDB.espaco(id) != "", "o mercado só vende equipamento que existe: " + id)
+	for espaco: String in CorposDB.ESPACOS:
+		for id: String in CorposDB.ESPACOS[espaco]:
+			ok(CampanhaDB.PRECOS.has(id), "todo equipamento tem preço: " + id)
+	for id: String in MonstrosDB.FICHAS:
+		igual(CampanhaDB.ESPOLIOS[id].size(), 2, "cada monstro deixa dois itens: " + id)
+	# Os baralhos prontos precisam caber nas regras obrigatórias da campanha.
+	for id: String in PersonagensDB.MODELOS:
+		var m: Dictionary = PersonagensDB.MODELOS[id].duplicate(true)
+		m.habilidades = m.baralho
+		igual(Campanha.recusas_baralho(m, m.baralho), PackedStringArray(), "baralho pronto válido na campanha: " + id)
+
+
+func _expedicao(semente: int) -> Campanha:
+	var c := Campanha.nova(semente)
+	for i in 3:
+		c.herois.append(c._criar_candidato(1))
+	igual(c.partir(c.calaboucos[0].id, c.herois.map(func(h: Dictionary) -> int: return h.id)), "", "partir")
+	c.expedicao.combate = {}
+	igual(c.chegar(), "", "chegar")
+	return c
+
+
+func teste_campanha_expedicao() -> void:
+	var c := _expedicao(5)
+	igual(c.dia, 2, "a viagem leva um dia")
+	ok(not c.pronto(c.herois[0]), "quem viaja não está à disposição")
+	ok(c.descer() != "", "é preciso explorar antes de descer")
+	c.expedicao.andares[0] = [{"tipo": "tesouro", "aberta": false}, {"tipo": "descanso", "aberta": false}, {"tipo": "encontro", "aberta": false}]
+	ok(not c.revelar(0).itens.is_empty() and not c.expedicao.mochila.is_empty(), "o tesouro vai para a mochila")
+	ok(c.revelar(0).erro != "", "a sala não se repete")
+	c.herois[0].vida = 10
+	c.revelar(1)
+	igual(c.herois[0].vida, 10 + CampanhaDB.DESCANSO, "o descanso cura")
+	c.revelar(2)
+	ok(c.voltar() != "" and c.descer() != "", "não se foge de um encontro aberto")
+	var configs := c.configs_combate()
+	igual(configs[0].vida, 10 + CampanhaDB.DESCANSO, "o combate usa a vida que sobrou")
+	var luta := Combate.new()
+	luta.iniciar(configs, c.expedicao.combate.mapa, 1)
+	igual([luta.personagens[0].vida, luta.personagens[0].vida_max], [22, 30], "a vida atual não muda a máxima")
+	var r := c.resolver_combate(true, [5, 0, 20])
+	ok(r.caidos.size() == 1 and c.herois[1].caido, "quem zera a vida cai")
+	ok(not r.itens.is_empty(), "os monstros deixam itens")
+	igual(c.de_pe().size(), 2, "o caído não luta mais nesta expedição")
+	igual(c.voltar(), "", "voltar")
+	c.expedicao.combate = {}
+	var mochila: Dictionary = c.expedicao.mochila.duplicate()
+	c.chegar()
+	igual(c.deposito, mochila, "a mochila chega ao depósito")
+	igual([c.herois[0].vida, c.herois[1].caido, c.expedicao], [30, true, {}], "quem está de pé se recupera, e o caído precisa de cura")
+
+
+func teste_campanha_derrota_chefe_e_ladroes() -> void:
+	var c := _expedicao(6)
+	c.expedicao.mochila = {"joia_lapidada": 1}
+	c.expedicao.combate = {"tipo": "encontro", "inimigos": [{"id": "lobo"}], "mapa": "clareira"}
+	var r := c.resolver_combate(false, [0, 0, 0])
+	igual(r.perdidos, {"joia_lapidada": 1}, "a derrota perde a mochila")
+	ok(c.expedicao.is_empty() and c.deposito.is_empty() and c.herois.all(func(h: Dictionary) -> bool: return h.caido), "todos caem e voltam à cidade")
+	c = _expedicao(7)
+	var alvo: int = c.expedicao.calabouco
+	c.expedicao.andar = c.expedicao.andares.size() - 1
+	igual(c.revelar(0).tipo, "chefe", "o chefe guarda o último andar")
+	var configs := c.configs_combate()
+	igual([configs[3].nome, configs[3].vida], ["Lobo Alfa", 18], "o chefe é mais resistente")
+	var antes := c.ouro
+	r = c.resolver_combate(true, [30, 30, 30])
+	ok(c.calabouco(alvo).is_empty() and c.selados == 1, "vencer o chefe sela o calabouço")
+	igual([c.ouro, c.expedicao.fase], [antes + r.recompensa, "volta"], "a recompensa é paga e o grupo volta")
+	c._sortear_ladroes(1.0)
+	igual(c.configs_combate().size(), 6, "os ladrões vêm em número igual ao do grupo")
+	ok(c.chegar() != "", "os ladrões barram o caminho")
+	c.ceder()
+	ok(c.expedicao.is_empty() and c.deposito.is_empty() and not c.herois[0].caido, "entregar a mochila evita a luta")
+
+
+func teste_campanha_arquivo() -> void:
+	var antes := Campanha.caminho
+	Campanha.caminho = "user://teste_campanha.json"
+	var c := _expedicao(8)
+	c.revelar(0)
+	ok(c.salvar(), "guardar a campanha")
+	var d := Campanha.carregar()
+	for campo in Campanha.CAMPOS:
+		igual(d.get(campo), c.get(campo), "campo guardado: " + campo)
+	var arquivo := FileAccess.open(Campanha.caminho, FileAccess.WRITE)
+	arquivo.store_string("estragado")
+	arquivo.close()
+	ok(Campanha.carregar() == null and not Campanha.existe(), "um arquivo ilegível não trava o jogo")
+	DirAccess.remove_absolute(Campanha.caminho + ".ilegivel")
+	Campanha.caminho = antes
+
+
 ## Dois personagens lado a lado, sem cartas, com 20 de cada vigor e prioridade do time 0.
 func cena(a := {}, b := {}, distancia := 1) -> Combate:
 	var c := Combate.new()

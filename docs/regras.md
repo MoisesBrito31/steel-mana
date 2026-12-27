@@ -1,6 +1,6 @@
 # Steel & Mana: regras do jogo
 
-**Versão 2.29.** Regras implementadas no primeiro protótipo.
+**Versão 2.30.** Regras implementadas no primeiro protótipo.
 
 Marcadores como **[P-21]** apontam para uma decisão em aberto em [pendencias.md](pendencias.md). As cartas estão em [cartas.md](cartas.md).
 
@@ -12,7 +12,7 @@ RPG tático de cartas em tabuleiro quadriculado. O combate combina movimentaçã
 
 **Times:** cada jogador controla um time de 1 a 3 personagens. Cada personagem tem seu próprio baralho. O jogador cuida da preparação e das decisões de combate de todo o time.
 
-**Modos:** campanha contra a IA e jogador contra jogador online.
+**Modos:** campanha contra a IA, descrita em [campanha.md](campanha.md), e jogador contra jogador online.
 
 **Protótipo atual:** times de 1 a 3 personagens, contra outro time (da IA ou controlado pelo mesmo jogador) ou contra grupos de monstros (seção 16).
 
@@ -87,7 +87,7 @@ Não precisam ser desbloqueados. Só a quantidade no baralho é limitada.
 
 ### 4.3. Habilidades de classe
 
-Durante os testes, a escolha de habilidades é livre, mas a montagem avisa quando uma delas está acima do nível do personagem. A progressão será definida depois **[P-21]**.
+Nas partidas avulsas, a escolha de habilidades é livre, mas a montagem avisa quando uma delas está acima do nível do personagem. Na campanha, só entram as que o aventureiro já sabe; as outras são aprendidas no Centro de Treinamento.
 
 ### 4.4. Fadiga
 
@@ -146,7 +146,7 @@ Se um personagem com arma corpo a corpo termina um movimento com um inimigo no a
 
 ### 5.4. Fim da partida
 
-Um personagem com vida zero sai do combate. Vence quem eliminar o time adversário. Na campanha, os personagens eliminados voltam após a batalha.
+Um personagem com vida zero sai do combate. Vence quem eliminar o time adversário. Na campanha, quem é eliminado fica fora até ser tratado na enfermaria.
 
 ## 6. Vigor e custos
 

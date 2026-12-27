@@ -42,6 +42,11 @@ var _origem := Vector2.INF
 var _preparacao: Preparacao
 var _montagem: Montagem
 var _tela: Control
+## Campanha em curso, ou null nas partidas avulsas, e a tela dela fora dos combates.
+var _campanha: Campanha
+var _tela_campanha: TelaCampanha
+## O resultado deste combate já foi entregue à campanha.
+var _relatorio := {}
 var _sobreposto: Control
 ## A pergunta de saída continua aberta enquanto a IA joga.
 var _saindo := false
@@ -53,7 +58,7 @@ func _ready() -> void:
 	_abrir_preparacao()
 
 
-func _abrir_preparacao() -> void:
+func _fechar_partida() -> void:
 	if _tela != null:
 		_tela.queue_free()
 		_tela = null
@@ -61,11 +66,79 @@ func _abrir_preparacao() -> void:
 	combate = null
 	_animando = false
 	_eventos.clear()
+
+
+func _abrir_preparacao() -> void:
+	_fechar_partida()
+	_campanha = null
+	if _tela_campanha != null:
+		_tela_campanha.queue_free()
+		_tela_campanha = null
 	_preparacao = Preparacao.new()
 	_preparacao.pronto.connect(func(configs: Array, mapa: String) -> void: iniciar_partida(configs, -1, mapa))
 	_preparacao.editar.connect(_abrir_montagem)
 	_preparacao.ajustar_som.connect(_abrir_som)
+	_preparacao.campanha.connect(func() -> void:
+		_preparacao.queue_free()
+		_preparacao = null
+		_campanha = Campanha.carregar()
+		if _campanha == null:
+			_campanha = Campanha.nova()
+		_abrir_campanha())
 	add_child(_preparacao)
+
+
+# --- Campanha ---
+
+## local: lugar da cidade que já abre, como a guilda ao voltar da montagem.
+func _abrir_campanha(relatorio := {}, local := "") -> void:
+	_fechar_partida()
+	_tela_campanha = TelaCampanha.criar(_campanha)
+	_tela_campanha.relatorio = relatorio
+	_tela_campanha.local_aberto = local
+	_tela_campanha.lutar.connect(_lutar_na_campanha)
+	_tela_campanha.montar.connect(_montar_na_campanha)
+	_tela_campanha.ajustar_som.connect(_abrir_som)
+	_tela_campanha.sair.connect(_abrir_preparacao)
+	add_child(_tela_campanha)
+
+
+func _fechar_campanha() -> void:
+	# "Recomeçar" troca a campanha dentro da tela.
+	_campanha = _tela_campanha.campanha
+	_tela_campanha.queue_free()
+	_tela_campanha = null
+
+
+func _lutar_na_campanha() -> void:
+	_fechar_campanha()
+	_relatorio = {}
+	iniciar_partida(_campanha.configs_combate(), -1, _campanha.expedicao.combate.mapa)
+
+
+func _montar_na_campanha(id: int) -> void:
+	_fechar_campanha()
+	_montagem = Montagem.criar_na_campanha(_campanha.heroi(id))
+	var voltar := func() -> void:
+		_montagem.queue_free()
+		_montagem = null
+		_abrir_campanha({}, "guilda")
+	_montagem.cancelado.connect(voltar)
+	_montagem.montado.connect(func(cartas: Array) -> void:
+		var erro := _campanha.montar(id, cartas)
+		if erro != "":
+			push_error(erro)
+		voltar.call())
+	add_child(_montagem)
+
+
+## Entrega o resultado assim que o combate acaba, para fechar o jogo não desfazer uma derrota.
+func _entregar_resultado(venceu: bool) -> void:
+	if not _relatorio.is_empty():
+		return
+	var vidas := combate.personagens.filter(func(p: Personagem) -> bool: return p.time == 0).map(func(p: Personagem) -> int: return p.vida)
+	_relatorio = _campanha.resolver_combate(venceu, vidas)
+	_campanha.salvar()
 
 
 func _abrir_montagem(time: int, config: Dictionary, nome_salvo: String) -> void:
@@ -145,7 +218,7 @@ func _montar_tela() -> void:
 		_paineis.append(coluna)
 	var menu := HBoxContainer.new()
 	menu.add_theme_constant_override("separation", 6)
-	for b: Button in [Estilo.botao("Som", _abrir_som), Estilo.botao("Sair da partida", _pedir_saida)]:
+	for b: Button in [Estilo.botao("Som", _abrir_som), Estilo.botao("Sair da partida" if _campanha == null else "Desistir", _pedir_saida)]:
 		b.add_theme_font_size_override("font_size", 13)
 		for estado: String in ["normal", "hover", "pressed"]:
 			b.add_theme_stylebox_override(estado, Estilo.madeira(6, Color(1.35, 1.25, 1.1) if estado == "hover" else Color(0.92, 0.92, 0.92)))
@@ -403,6 +476,10 @@ func _concluir() -> void:
 		if combate.vencedor != Combate.EMPATE:
 			for p in combate.do_time(combate.vencedor):
 				_tabuleiro.comemorar(p)
+		if _campanha != null:
+			_entregar_resultado(combate.vencedor == 0)
+			_perguntar(titulo, ["Continuar"], func(_i: int) -> void: _abrir_campanha(_relatorio), false)
+			return
 		_perguntar(titulo, ["Nova partida"], func(_i: int) -> void: _abrir_preparacao(), false)
 	elif combate.em_escolha():
 		var escolher := func(i: int) -> void: _enviar({"acao": "escolher", "i": i})
@@ -1104,6 +1181,14 @@ func _fechar_pergunta() -> void:
 
 
 func _pedir_saida() -> void:
+	if _campanha != null:
+		if combate.acabou:
+			return
+		_perguntar("Desistir deste combate? O grupo inteiro cai e perde a mochila.", ["Desistir"], func(_i: int) -> void:
+			_entregar_resultado(false)
+			_abrir_campanha(_relatorio))
+		_saindo = true
+		return
 	_perguntar("Sair desta partida?", ["Sair"], func(_i: int) -> void: _abrir_preparacao())
 	_saindo = true
 

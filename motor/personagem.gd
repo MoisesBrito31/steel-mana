@@ -61,6 +61,9 @@ static func criar(config: Dictionary) -> Personagem:
 		p.tamanho_mao = ficha.mao
 		p.agilidade = ficha.agilidade
 		p.reserva.M = 0
+	# A campanha traz a vida que sobrou da sala anterior e chefes mais resistentes.
+	p.vida_max = config.get("vida_max", p.vida_max)
+	p.vida = mini(config.get("vida", p.vida_max), p.vida_max)
 	return p
 
 
