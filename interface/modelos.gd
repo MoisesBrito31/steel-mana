@@ -187,6 +187,15 @@ static func arma(id: String) -> Node3D:
 			malha(no, placa([Vector2(-0.03, 0.05), Vector2(0.04, 0.05), Vector2(0.075, 0.35), Vector2(0.05, 0.75), Vector2(-0.01, 0.45), Vector2(-0.07, 0.4), Vector2(-0.025, 0.33), Vector2(-0.075, 0.24), Vector2(-0.03, 0.2)], 0.03), osso)
 			malha(no, cone(0.022, 0.022, 0.18), liso(Color("4a2c1c")), Vector3(0, -0.03, 0))
 			malha(no, esfera(0.035, 10), brilho(Color("d65cff"), 1.4), Vector3(0, 0.07, 0))
+		"cutelo":
+			malha(no, placa([Vector2(-0.04, 0.1), Vector2(0.05, 0.1), Vector2(0.15, 0.2), Vector2(0.16, 0.55), Vector2(0.09, 0.64), Vector2(-0.05, 0.6)], 0.03), aco)
+			malha(no, cone(0.026, 0.026, 0.24), liso(Color("4a2c1c")), Vector3(0, 0, 0))
+		"cajado_osso":
+			malha(no, cone(0.022, 0.018, 1.05), madeira, Vector3(0, 0.05, 0))
+			malha(no, esfera(0.075, 14), liso(Color("e6dcc3"), 0.6), Vector3(0, 0.62, 0))
+			malha(no, esfera(0.04, 10), brilho(Color("d65cff"), 1.8), Vector3(0.05, 0.62, 0))
+			for lado: float in [-1.0, 1.0]:
+				malha(no, cone(0.018, 0.002, 0.14, 6), liso(Color("e6dcc3")), Vector3(0, 0.7, 0.06 * lado), Vector3(0.5 * lado, 0, 0))
 		"clava":
 			malha(no, torno([Vector2(0.028, -0.2), Vector2(0.035, 0.1), Vector2(0.08, 0.35), Vector2(0.11, 0.6), Vector2(0.08, 0.72), Vector2(0, 0.74)], 14), madeira)
 			for i in 6:

@@ -199,7 +199,7 @@ func _anunciar_combate() -> void:
 	var combate: Dictionary = _campanha.expedicao.combate
 	var nomes := {}
 	for m: Dictionary in combate.inimigos:
-		var nome: String = m.get("nome", MonstrosDB.FICHAS[m.id].nome)
+		var nome: String = m.get("nome", MonstrosDB.nome(Campanha.referencia(m)))
 		nomes[nome] = nomes.get(nome, 0) + 1
 	var lista: Array = nomes.keys().map(func(n: String) -> String: return n if nomes[n] == 1 else "%d × %s" % [nomes[n], n])
-	_tela.perguntar("O chefe do calabouço!" if combate.tipo == "chefe" else "Encontro!", TelaCampanha.juntar(lista) + ".", [["Lutar", func() -> void: _tela.lutar.emit()]])
+	_tela.perguntar("O chefe do calabouço!" if combate.tipo == "chefe" else "Encontro!", "%s.\nCampo: %s." % [TelaCampanha.juntar(lista), MapasDB.nome(combate.mapa)], [["Lutar", func() -> void: _tela.lutar.emit()]])

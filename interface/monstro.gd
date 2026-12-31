@@ -6,7 +6,8 @@ extends Boneco
 ## Ponto e distância da foto no painel.
 const FOTO := {
 	"lobo": [Vector3(0.25, 0.62, 0), 0.95], "goblin_lanceiro": [Vector3(0, 0.82, 0), 0.85], "goblin_arqueiro": [Vector3(0, 0.82, 0), 0.85],
-	"esqueleto": [Vector3(0, 1.08, 0), 0.95], "ogro": [Vector3(0, 1.35, 0), 1.5], "dragao": [Vector3(0.45, 1.25, 0), 1.6],
+	"lobo_alfa": [Vector3(0.28, 0.76, 0), 1.15], "goblin_xama": [Vector3(0, 0.88, 0), 0.95], "goblin_campeao": [Vector3(0, 1.0, 0), 1.05],
+	"necromante": [Vector3(0, 1.1, 0), 1.0], "esqueleto": [Vector3(0, 1.08, 0), 0.95], "ogro": [Vector3(0, 1.35, 0), 1.5], "dragao": [Vector3(0.45, 1.25, 0), 1.6],
 }
 
 var _pescoco: Node3D
@@ -15,20 +16,53 @@ var _cauda: Array[Node3D] = []
 var _asas: Array[Node3D] = []
 ## Corpo inteiro na escala da espécie. O _corpo fica livre para as animações.
 var _porte: Node3D
-var _luz := Modelos.brilho(Color("d65cff"), 1.6)
+## Olhos e detalhes acesos: âmbar no comum, vermelho no elite e roxo no corrompido.
+var _luz: Material
 
 
 func _montar() -> void:
 	add_child(_corpo)
 	_porte = _pivo(_corpo, Vector3.ZERO)
+	_luz = Modelos.brilho({"elite": Color("ff4a3a"), "corrompido": Color("d65cff")}.get(p.variante, Color("d65cff") if p.monstro in ["esqueleto", "necromante", "goblin_xama", "dragao"] else Color("ffc04a")), 1.6)
 	_repouso = {"ombro_d": 0.3, "cotovelo_d": 1.1, "ombro_e": 0.15, "cotovelo_e": 0.5, "tronco": 0.0, "giro": 0.0, "punho_d": -PI / 2, "abre": 0.2}
 	match p.monstro:
-		"lobo": _montar_lobo()
+		"lobo", "lobo_alfa": _montar_lobo()
 		"dragao": _montar_dragao()
 		"ogro": _montar_ogro()
-		"esqueleto": _montar_esqueleto()
+		"esqueleto", "necromante": _montar_esqueleto()
 		_: _montar_goblin()
+	_marcar_variante()
 	_ir_para(_repouso, 0.0)
+
+
+## Cor da pele ou do pelo: o corrompido fica arroxeado e escuro.
+func _tom(cor: Color) -> Color:
+	return cor.lerp(Color("4a2160"), 0.6) if p.variante == "corrompido" else cor
+
+
+## Elite: maior, com coleira e espinhos de ouro. Corrompido: cristais de Miasma crescendo no corpo.
+func _marcar_variante() -> void:
+	if p.variante == "":
+		return
+	var quatro_patas := _pescoco != null
+	var pai: Node3D = _pescoco if quatro_patas else _tronco
+	var alto: float = {"lobo": 0.06, "lobo_alfa": 0.06, "dragao": 0.12, "ogro": 0.45, "esqueleto": 0.41, "necromante": 0.41}.get(p.monstro, 0.36)
+	var largo: float = {"dragao": 0.19, "ogro": 0.27, "esqueleto": 0.13, "necromante": 0.15}.get(p.monstro, 0.14)
+	if p.variante == "elite":
+		_porte.scale *= 1.12
+		altura *= 1.12
+		var ouro := Modelos.metal(Color("e0ac3e"))
+		var coleira := _pivo(pai, Vector3(0.05 if quatro_patas else 0.0, alto, 0))
+		coleira.rotation.z = -0.75 if quatro_patas else 0.0
+		Modelos.malha(coleira, Modelos.toro(largo - 0.02, largo + 0.02), ouro)
+		for i in 8:
+			var a := TAU * i / 8
+			Modelos.malha(coleira, Modelos.cone(0.022, 0.001, 0.09, 6), ouro, Vector3(cos(a), 0, sin(a)) * (largo + 0.05), Vector3(0, -a, -PI / 2))
+		return
+	for i in 5:
+		var lado := -1.0 if i % 2 else 1.0
+		var lugar := Vector3(-0.1 - 0.05 * (i % 3), alto + 0.03 * i - (0.0 if quatro_patas else 0.16), (largo * 0.55 + 0.01 * i) * lado)
+		Modelos.malha(pai, Modelos.cone(0.035, 0.002, 0.16 + 0.03 * (i % 3), 5), _luz, lugar, Vector3(0.7 * lado, 0, 0.6))
 
 
 func meio() -> Vector3:
@@ -77,7 +111,8 @@ func _olhos(pai: Node3D, frente: float, alto: float, afastados: float, raio: flo
 
 
 func _montar_goblin() -> void:
-	var pele := Modelos.liso(Color("7fa352"))
+	var campeao := p.monstro == "goblin_campeao"
+	var pele := Modelos.liso(_tom(Color("6b8f45") if campeao else Color("7fa352")))
 	var couro := Modelos.liso(Color("5e3d24"))
 	_em_pe(0.8, pele, {"membro": 0.045, "quadril": 0.085, "ombro": 0.17, "ombro_alto": 0.31, "cabeca": Vector3(0.05, 0.4, 0), "calca": couro})
 	Modelos.malha(_tronco, Modelos.torno([Vector2(0.18, -0.16), Vector2(0.15, 0.0), Vector2(0.155, 0.16), Vector2(0.14, 0.32), Vector2(0.05, 0.4), Vector2(0, 0.4)]), Modelos.texturizado("ruido", Color("8a5a36"), 3.0), Vector3.ZERO, Vector3.ZERO, Vector3(0.85, 1, 1))
@@ -93,6 +128,24 @@ func _montar_goblin() -> void:
 	_olhos(_cabeca, 0.145, 0.155, 0.062, 0.026)
 	Modelos.malha(_cabeca, Modelos.torno([Vector2(0.176, 0.17), Vector2(0.15, 0.24), Vector2(0.08, 0.3), Vector2(0, 0.31)]), couro)
 	altura = 1.05
+	if p.monstro == "goblin_xama":
+		# Cocar de penas e colar de dentes.
+		for i in 5:
+			var pena := Modelos.placa(PackedVector2Array([Vector2(-0.025, 0), Vector2(0.025, 0), Vector2(0.035, 0.2), Vector2(0, 0.3), Vector2(-0.035, 0.2)]), 0.012)
+			Modelos.malha(_cabeca, pena, Modelos.liso([Color("c9302a"), Color("e0ac3e")][i % 2]), Vector3(-0.03, 0.24, 0.05 * (i - 2)), Vector3(0.28 * (i - 2), PI / 2, 0))
+		for i in 5:
+			Modelos.malha(_tronco, Modelos.cone(0.016, 0.001, 0.07, 6), Modelos.liso(Color("f4ecd0")), Vector3(0.15, 0.27 - 0.012 * (2 - absi(i - 2)), 0.045 * (i - 2)), Vector3(PI, 0, 0))
+	if campeao:
+		_porte.scale = Vector3(1.08, 1.02, 1.12)
+		altura = 1.3
+		var ferro := Modelos.metal(Color("7b838e"))
+		Modelos.malha(_cabeca, Modelos.torno([Vector2(0.185, 0.16), Vector2(0.165, 0.25), Vector2(0.09, 0.32), Vector2(0, 0.34)]), ferro)
+		for lado: float in [-1.0, 1.0]:
+			Modelos.malha(_cabeca, Modelos.cone(0.03, 0.002, 0.18, 8), Modelos.liso(Color("f4ecd0")), Vector3(0, 0.3, 0.15 * lado), Vector3(0.6 * lado, 0, 0))
+			Modelos.malha(_tronco, Modelos.esfera(0.1, 14), ferro, Vector3(0, 0.34, 0.19 * lado), Vector3.ZERO, Vector3(1, 0.75, 1))
+		var sucata := Modelos.escudo("escudo_madeira", Color("7d211b"))
+		sucata.position = Vector3(0.1, 0, 0)
+		_maos[0].add_child(sucata)
 	if p.arma == "arco_goblin":
 		_repouso.merge({"ombro_e": 0.35, "cotovelo_e": 0.75, "ombro_d": 0.1, "cotovelo_d": 0.5}, true)
 		_armar(0)
@@ -105,8 +158,9 @@ func _montar_goblin() -> void:
 
 
 func _montar_esqueleto() -> void:
-	var osso := Modelos.liso(Color("e6dcc3"), 0.7)
+	var osso := Modelos.liso(_tom(Color("e6dcc3")), 0.7)
 	var escuro := Modelos.liso(Color("1a1210"))
+	var necromante := p.monstro == "necromante"
 	_em_pe(1.0, osso, {"membro": 0.03, "quadril": 0.085, "ombro": 0.19, "ombro_alto": 0.38, "cabeca": Vector3(0.01, 0.5, 0)})
 	Modelos.malha(_tronco, Modelos.capsula(0.032, 0.52), osso, Vector3(-0.03, 0.22, 0))
 	Modelos.malha(_tronco, Modelos.esfera(0.12, 16), osso, Vector3.ZERO, Vector3.ZERO, Vector3(0.7, 0.45, 1.0))
@@ -126,14 +180,19 @@ func _montar_esqueleto() -> void:
 	Modelos.malha(_cabeca, Modelos.prisma(0.03, 0.035, 0.03), escuro, Vector3(0.137, 0.105, 0))
 	_olhos(_cabeca, 0.142, 0.155, 0.05, 0.017)
 	var ferro := Modelos.metal(Color("6d6a62"))
-	Modelos.malha(_cabeca, Modelos.torno([Vector2(0.15, 0.19), Vector2(0.14, 0.25), Vector2(0.08, 0.31), Vector2(0, 0.325)]), ferro)
-	Modelos.malha(_tronco, Modelos.esfera(0.09, 14), ferro, Vector3(0, 0.41, 0.2), Vector3.ZERO, Vector3(1, 0.7, 1))
+	if necromante:
+		var manto := Modelos.liso(Color("3a2350"))
+		Modelos.malha(_tronco, Modelos.torno([Vector2(0.3, -0.4), Vector2(0.2, -0.05), Vector2(0.17, 0.2), Vector2(0.2, 0.38), Vector2(0.08, 0.45)], 20, 0.5, TAU - 0.5), manto, Vector3.ZERO, Vector3.ZERO, Vector3(0.85, 1, 1))
+		Modelos.malha(_cabeca, Modelos.torno([Vector2(0.17, 0.02), Vector2(0.175, 0.17), Vector2(0.12, 0.29), Vector2(0, 0.36)], 20, 0.75, TAU - 0.75), manto)
+	else:
+		Modelos.malha(_cabeca, Modelos.torno([Vector2(0.15, 0.19), Vector2(0.14, 0.25), Vector2(0.08, 0.31), Vector2(0, 0.325)]), ferro)
+	Modelos.malha(_tronco, Modelos.esfera(0.09, 14), ferro if not necromante else osso, Vector3(0, 0.41, 0.2), Vector3.ZERO, Vector3(1, 0.7, 1))
 	altura = 1.32
 	_armar(1)
 
 
 func _montar_ogro() -> void:
-	var pele := Modelos.texturizado("ruido", Color("b3a26c"), 1.6)
+	var pele := Modelos.texturizado("ruido", _tom(Color("b3a26c")), 1.6)
 	var couro := Modelos.liso(Color("5a3822"))
 	var marfim := Modelos.liso(Color("f4ecd0"))
 	_em_pe(1.3, pele, {"membro": 0.085, "quadril": 0.13, "ombro": 0.31, "ombro_alto": 0.4, "cabeca": Vector3(0.1, 0.46, 0), "calca": couro})
@@ -179,8 +238,9 @@ func _patas(frente: float, tras: float, alto: float, lado_z: float, grossura: fl
 
 
 func _montar_lobo() -> void:
-	var pelo := Modelos.texturizado("ruido", Color("7d7788"), 3.0)
-	var escuro := Modelos.texturizado("ruido", Color("4a4553"), 3.0)
+	var alfa := p.monstro == "lobo_alfa"
+	var pelo := Modelos.texturizado("ruido", _tom(Color("4c4650") if alfa else Color("8b8378")), 3.0)
+	var escuro := Modelos.texturizado("ruido", _tom(Color("e2dccf") if alfa else Color("544c46")), 3.0)
 	var marfim := Modelos.liso(Color("f4ecd0"))
 	_patas(0.26, -0.27, 0.42, 0.1, 0.038, escuro, marfim)
 	_porte.add_child(_tronco)
@@ -190,7 +250,7 @@ func _montar_lobo() -> void:
 	Modelos.malha(tronco, Modelos.capsula(0.13, 0.56), pelo, Vector3(-0.04, 0.02, 0), Vector3(0, 0, PI / 2), Vector3(1, 1, 0.95))
 	Modelos.malha(tronco, Modelos.esfera(0.145), pelo, Vector3(-0.27, 0.0, 0), Vector3.ZERO, Vector3(1, 1.05, 0.85))
 	for i in 5:
-		Modelos.malha(tronco, Modelos.cone(0.045, 0.002, 0.17 - 0.015 * i, 6), escuro if i % 2 else _luz, Vector3(0.24 - 0.12 * i, 0.19 - 0.012 * i, 0), Vector3(0, 0, 0.55))
+		Modelos.malha(tronco, Modelos.cone(0.045, 0.002, 0.17 - 0.015 * i, 6), escuro if i % 2 or p.variante != "corrompido" else _luz, Vector3(0.24 - 0.12 * i, 0.19 - 0.012 * i, 0), Vector3(0, 0, 0.55))
 	_pescoco = _pivo(tronco, Vector3(0.3, 0.08, 0))
 	Modelos.malha(_pescoco, Modelos.capsula(0.105, 0.34), pelo, Vector3(0.05, 0.07, 0), Vector3(0, 0, -0.75))
 	_pescoco.add_child(_cabeca)
@@ -207,10 +267,17 @@ func _montar_lobo() -> void:
 	Modelos.malha(_boca, Modelos.cone(0.045, 0.028, 0.17, 10), escuro, Vector3(0.09, -0.01, 0), Vector3(0, 0, -PI / 2), Vector3(0.5, 1, 1))
 	_rabo(tronco, Vector3(-0.38, 0.05, 0), 4, 0.06, 0.13, escuro)
 	altura = 0.98
+	if alfa:
+		_porte.scale = Vector3.ONE * 1.25
+		altura = 1.2
+		# Juba clara em volta do pescoço.
+		for i in 9:
+			var a := TAU * i / 9
+			Modelos.malha(_pescoco, Modelos.cone(0.05, 0.002, 0.2, 6), escuro, Vector3(-0.02, 0.05 + 0.1 * cos(a), 0.1 * sin(a)), Vector3(a, 0, 0.9))
 
 
 func _montar_dragao() -> void:
-	var escama := Modelos.texturizado("pedra", Color("c0394f"), 5.0)
+	var escama := Modelos.texturizado("pedra", _tom(Color("c0394f")), 5.0)
 	var ventre := Modelos.liso(Color("d9a25c"))
 	var escuro := Modelos.liso(Color("5a1626"))
 	var marfim := Modelos.liso(Color("f4ecd0"))

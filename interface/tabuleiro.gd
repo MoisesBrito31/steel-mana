@@ -97,10 +97,11 @@ func mostrar_na_vitrine(azuis: Array, vermelhos: Array) -> void:
 # --- Construção ---
 
 func _criar_ambiente() -> void:
+	var visual := Cenario.visual(mapa.estilo)
 	var ceu := ProceduralSkyMaterial.new()
-	ceu.sky_top_color = Color("4a6a94")
-	ceu.sky_horizon_color = Color("e2b98a")
-	ceu.ground_horizon_color = Color("b08a68")
+	ceu.sky_top_color = visual.ceu[0]
+	ceu.sky_horizon_color = visual.ceu[1]
+	ceu.ground_horizon_color = visual.ceu[1].darkened(0.2)
 	ceu.ground_bottom_color = Color("3a3026")
 	ceu.sky_curve = 0.12
 	ceu.sun_angle_max = 25
@@ -109,15 +110,15 @@ func _criar_ambiente() -> void:
 	ambiente.sky = Sky.new()
 	ambiente.sky.sky_material = ceu
 	ambiente.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	ambiente.ambient_light_color = Color("93a3c8")
+	ambiente.ambient_light_color = visual.ambiente
 	ambiente.ambient_light_energy = 0.36
 	ambiente.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	ambiente.glow_enabled = true
 	ambiente.glow_intensity = 0.45
 	ambiente.glow_hdr_threshold = 1.05
 	ambiente.fog_enabled = true
-	ambiente.fog_light_color = Color("c9a988")
-	ambiente.fog_density = 0.006
+	ambiente.fog_light_color = visual.nevoa
+	ambiente.fog_density = visual.densidade
 	ambiente.fog_sky_affect = 0.0
 	ambiente.adjustment_enabled = true
 	ambiente.adjustment_contrast = 1.1
@@ -127,8 +128,8 @@ func _criar_ambiente() -> void:
 	_camera.current = true
 	var sol := DirectionalLight3D.new()
 	sol.rotation = Vector3(-0.8, 0.75, 0)
-	sol.light_color = Color("ffdcae")
-	sol.light_energy = 0.95
+	sol.light_color = visual.sol
+	sol.light_energy = visual.forca
 	sol.shadow_enabled = true
 	sol.shadow_blur = 1.3
 	sol.directional_shadow_max_distance = 42
@@ -162,7 +163,7 @@ func _criar_casas() -> void:
 
 func _criar_boneco(p: Personagem, classe: String) -> void:
 	var boneco := Boneco.criar(p, classe)
-	boneco.position = ponto(p.pos)
+	boneco.position = chao(p.pos)
 	boneco.rotation.y = 0.0 if p.time == 0 else PI
 	_mundo.add_child(boneco)
 	_pecas.append(boneco)
@@ -224,6 +225,18 @@ func _cor_casa(cor: Color) -> ShaderMaterial:
 
 func ponto(casa: Vector2i) -> Vector3:
 	return Vector3(casa.x - (mapa.tamanho.x - 1) / 2.0, 0, casa.y - (mapa.tamanho.y - 1) / 2.0)
+
+
+## Onde os pés ficam: quem está na água ou no pântano afunda um pouco.
+func chao(casa: Vector2i) -> Vector3:
+	return ponto(casa) + Vector3.UP * (0.07 if mapa.pontes.has(casa) else {"agua": -0.2, "pantano": -0.08}.get(mapa.terreno(casa), 0.0) as float)
+
+
+## Nome e efeito do terreno, ao parar o cursor sobre a casa.
+func _get_tooltip(lugar: Vector2) -> String:
+	var casa := FORA if mapa == null or _vitrine else casa_em(lugar)
+	var tipo := "" if casa == FORA else mapa.terreno(casa)
+	return "" if tipo == "" else "%s: %s" % [MapasDB.TERRENOS[tipo].nome, MapasDB.TERRENOS[tipo].texto]
 
 
 func peca_de(p: Personagem) -> Boneco:
@@ -341,7 +354,7 @@ func sincronizar(turno: int) -> void:
 	for peca in _pecas:
 		if peca.caida:
 			continue
-		peca.position = ponto(peca.p.pos)
+		peca.position = chao(peca.p.pos)
 		peca.vida = peca.p.vida
 		peca.mostrar_condicoes(peca.p.condicoes.keys().filter(func(c: String) -> bool: return peca.p.com_condicao(c, turno)))
 
@@ -385,6 +398,10 @@ func _pausa(tempo: float) -> void:
 	await t.finished
 
 
+func _avisar_trilha(peca: Boneco) -> void:
+	texto(peca.topo(), "Trilha: +1 de movimento", Color("f0d48a"), 20)
+
+
 ## Anima um evento do motor e termina quando o próximo já pode começar.
 func tocar(e: Dictionary) -> void:
 	var peca := peca_de(e.p)
@@ -393,16 +410,28 @@ func tocar(e: Dictionary) -> void:
 		"mover":
 			for i in e.caminho.size():
 				Som.tocar("passo_%d" % randi_range(1, 3), 0.1)
-				await peca.andar(ponto(e.caminho[i]), i == e.caminho.size() - 1)
-				_efeitos.faiscas(ponto(e.caminho[i]) + Vector3.UP * 0.05, Color("a08560"), 6, 1.2, false, 0.35)
+				await peca.andar(chao(e.caminho[i]), i == e.caminho.size() - 1)
+				var tipo := mapa.terreno(e.caminho[i])
+				var molhado := tipo in ["agua", "pantano"]
+				_efeitos.faiscas(ponto(e.caminho[i]) + Vector3.UP * 0.05, {"agua": Color("bfe4f0"), "pantano": Color("5d6a35")}.get(tipo, Color("a08560")), 16 if molhado else 6, 2.0 if molhado else 1.2, false, 0.35)
+				if tipo == "agua":
+					_efeitos.onda(ponto(e.caminho[i]) + Vector3.UP * 0.02, Color("cfeaf2"), 0.5, 0.45)
+				if e.caminho[i] == e.get("trilha", FORA):
+					_avisar_trilha(peca)
+		"terreno":
+			if e.terreno == "trilha":
+				_avisar_trilha(peca)
+			else:
+				_efeitos.faiscas(pos + Vector3.UP * 0.2, Color("5d6a35"), 18, 1.6, false, 0.5)
+				texto(peca.topo(), "Pântano: −1 de movimento", Color("a9c26a"), 20)
 		"carta":
 			var carta := Cartas.obter(e.id)
 			_carta = e.id
 			var ataca: bool = carta.get("efeitos", []).any(func(f: Dictionary) -> bool: return f.tipo in ["ataque", "investida", "devolver"])
 			if not ataca:
 				Som.tocar({"melhoria": "melhoria", "defesa": "escudo", "movimento": "esquiva", "esquiva": "esquiva"}.get(carta.subtipo, "conjurar"))
-				peca.gesto(carta.subtipo == "melhoria" or peca.classe == "mago" or e.id in ["uivo", "rugido"])
-				if e.id in ["uivo", "rugido"]:
+				peca.gesto(carta.subtipo == "melhoria" or peca.classe == "mago" or e.id in ["uivo", "rugido", "tambor_de_guerra", "marcar_presa"])
+				if e.id in ["uivo", "rugido", "tambor_de_guerra", "marcar_presa"]:
 					Som.tocar("rugido", 0.05)
 				_efeitos.aura(pos, carta.subtipo)
 				await _pausa(0.3)
@@ -467,7 +496,7 @@ func tocar(e: Dictionary) -> void:
 			_efeitos.coluna(pos, Color("8fc2ff"))
 			_efeitos.faiscas(pos, Color("8fc2ff"), 30, 2.5, true)
 			await peca.escalar(0.0)
-			peca.position = ponto(e.casa)
+			peca.position = chao(e.casa)
 			_efeitos.coluna(peca.position, Color("8fc2ff"))
 			_efeitos.onda(peca.position, Color("8fc2ff"))
 			await peca.escalar(1.0)
@@ -479,9 +508,9 @@ func tocar(e: Dictionary) -> void:
 				_efeitos.onda(origem.position, Color("b48cff"), 1.3 + 0.5 * i, 0.35 + 0.1 * i)
 			_tremor = 0.08
 			await _pausa(0.1)
-			if peca.position.distance_to(ponto(e.casa)) < 0.1:
+			if peca.position.distance_to(chao(e.casa)) < 0.1:
 				peca.tremer()
-			await peca.deslizar(ponto(e.casa))
+			await peca.deslizar(chao(e.casa))
 		"escudo":
 			Som.tocar("escudo")
 			peca.bloquear()
@@ -502,6 +531,20 @@ func tocar(e: Dictionary) -> void:
 			_tremor = 0.2
 			texto(peca.topo(), "Fúria!", Color("ff7a4a"), 30)
 			await _pausa(0.7)
+		"vinganca":
+			Som.tocar("rugido", 0.08)
+			peca.gesto(true)
+			_efeitos.onda(pos, Color("ff5a3a"), 1.3, 0.5)
+			texto(peca.topo(), "Vingança! +1 de dano", Color("ff7a4a"), 22)
+			await _pausa(0.5)
+		"explosao":
+			Som.tocar("magia_acerto")
+			_efeitos.explosao(pos, Color("b04bc8"))
+			_efeitos.faiscas(pos + Vector3.UP * 0.3, Color("d65cff"), 60, 5.0, false, 0.8)
+			for i in 2:
+				_efeitos.onda(pos, Color("d65cff"), 1.5 + 0.5 * i, 0.4 + 0.15 * i)
+			_tremor = 0.2
+			await _pausa(0.35)
 		"quebra":
 			Som.tocar("quebra")
 			peca.quebrar(e.parte)
@@ -524,7 +567,7 @@ func _golpe(e: Dictionary, peca: Boneco, alvo: Boneco) -> void:
 		"corpo":
 			var com_escudo := _carta == "golpear_escudo"
 			_carta = ""
-			Som.tocar("pesada" if com_escudo or peca.p.arma in ["martelo", "machado", "clava"] else "mordida" if peca.p.arma in ["presas", "garras_dragao"] else "espada")
+			Som.tocar("pesada" if com_escudo or peca.p.arma in ["martelo", "machado", "clava", "cutelo"] else "mordida" if peca.p.arma in ["presas", "presas_alfa", "garras_dragao"] else "espada")
 			await peca.investir(alvo.position, com_escudo)
 			_efeitos.corte(peca.meio(), alvo.meio(), Color("e8eef6"))
 		"projetil":

@@ -16,6 +16,10 @@ static var contra_ia := true
 static var contra_monstros := false
 ## Quantos de cada monstro, na ordem de MonstrosDB.FICHAS.
 static var grupo := {"lobo": 3}
+## Versão de todos os monstros do grupo: "", "elite" ou "corrompido".
+static var versao := ""
+## Estilo do campo em MapasDB, ou "" para sortear.
+static var campo := ""
 ## Personagens de cada time: {modelo, arma, armadura, escudo}. Sem o equipamento, vale o do modelo.
 static var equipes: Array[Array] = [[{"modelo": "soldado_3"}], [{"modelo": "mago_3"}]]
 ## Qual personagem de cada time está aberto no painel. Igual ao tamanho do time enquanto um novo é escolhido.
@@ -105,6 +109,14 @@ func _ready() -> void:
 	_opcao_modo.select(0 if contra_ia else 1)
 	_opcao_modo.item_selected.connect(func(i: int) -> void: contra_ia = i == 0)
 	base.add_child(_opcao_modo)
+	var campos := OptionButton.new()
+	campos.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	for id: String in [""] + MapasDB.ESTILOS.keys():
+		campos.add_item("Campo: sorteado" if id == "" else "Campo: " + MapasDB.nome(id))
+		campos.set_item_metadata(-1, id)
+	_selecionar(campos, campo)
+	campos.item_selected.connect(func(i: int) -> void: campo = campos.get_item_metadata(i))
+	base.add_child(campos)
 	var comecar := Estilo.colorir(Estilo.botao("Começar partida", _comecar), Estilo.DESTAQUE)
 	comecar.custom_minimum_size = Vector2(320, 58)
 	comecar.add_theme_font_override("font", Estilo.fonte_titulo())
@@ -199,8 +211,25 @@ func _criar_monstros() -> Control:
 				grupo[id] = grupo.get(id, 0) + 1
 		_atualizar_monstros())
 	coluna.add_child(_prontos)
+	var versoes := OptionButton.new()
+	for id: String in [""] + MonstrosDB.VARIANTES.keys():
+		versoes.add_item({"": "Versão comum", "elite": "Todos de elite", "corrompido": "Todos corrompidos"}[id])
+		versoes.set_item_metadata(-1, id)
+		if id == versao:
+			versoes.select(versoes.item_count - 1)
+	versoes.item_selected.connect(func(i: int) -> void:
+		versao = versoes.get_item_metadata(i)
+		_atualizar_monstros())
+	coluna.add_child(versoes)
+	var rolagem := ScrollContainer.new()
+	rolagem.custom_minimum_size.y = 196
+	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	coluna.add_child(rolagem)
+	var lista := VBoxContainer.new()
+	lista.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rolagem.add_child(lista)
 	for id: String in MonstrosDB.FICHAS:
-		coluna.add_child(_criar_contador(id))
+		lista.add_child(_criar_contador(id))
 	_ficha_encontro.add_theme_constant_override("separation", 4)
 	# Altura fixa: o painel é centralizado, e os botões não podem sair do lugar entre um clique e outro.
 	_ficha_encontro.custom_minimum_size.y = 172
@@ -241,10 +270,15 @@ func _ids_grupo() -> Array:
 	return ids
 
 
+## O mesmo grupo na versão escolhida, no formato de MonstrosDB.
+func _refs_grupo() -> Array:
+	return _ids_grupo().map(func(id: String) -> String: return id if versao == "" else id + ":" + versao)
+
+
 func _textos_tracos(ids: Array) -> Array:
 	var textos: Array = []
 	for id: String in ids:
-		for traco: String in MonstrosDB.FICHAS[id].tracos:
+		for traco: String in MonstrosDB.tracos(id):
 			var texto := "%s: %s" % [MonstrosDB.TRACOS[traco].nome, MonstrosDB.TRACOS[traco].texto]
 			if not texto in textos:
 				textos.append(texto)
@@ -271,7 +305,7 @@ func _atualizar_monstros() -> void:
 			_prontos.select(i)
 			texto = dados.texto
 	_ficha_encontro.add_child(_paragrafo(texto, 14, Estilo.TEXTO))
-	for linha: String in _textos_tracos(ids):
+	for linha: String in _textos_tracos(_refs_grupo()):
 		_ficha_encontro.add_child(_paragrafo(linha, 12, Estilo.APAGADO))
 	_atualizar_vitrine()
 
@@ -415,7 +449,7 @@ func _criar_vaga(time: int, aberta: bool, ao_clicar: Callable) -> Button:
 ## Mostra no cenário os combatentes de cada lado.
 func _atualizar_vitrine() -> void:
 	_vitrine.mostrar_na_vitrine(equipes[0].map(_config_equipada),
-		MonstrosDB.configs_de(_ids_grupo()) if contra_monstros else equipes[1].map(_config_equipada))
+		MonstrosDB.configs_de(_refs_grupo()) if contra_monstros else equipes[1].map(_config_equipada))
 
 
 func _montar(time: int) -> void:
@@ -490,13 +524,17 @@ func _comecar() -> void:
 			configs.append(config)
 	_diferenciar(configs)
 	if not contra_monstros:
-		pronto.emit(configs, "arena")
+		pronto.emit(configs, _sortear_campo())
 		return
 	var ids := _ids_grupo()
 	if ids.is_empty():
 		_aviso.text = "Escolha pelo menos um monstro."
 		return
-	pronto.emit(configs + MonstrosDB.configs_de(ids), MonstrosDB.mapa_de(ids))
+	pronto.emit(configs + MonstrosDB.configs_de(_refs_grupo()), _sortear_campo())
+
+
+static func _sortear_campo() -> String:
+	return MapasDB.ESTILOS.keys().pick_random() if campo == "" else campo
 
 
 ## Nomes repetidos ganham um número, se estiverem no mesmo time, e o nome do time, se estiverem nos dois.

@@ -69,11 +69,11 @@ func _mostrar_painel() -> void:
 	_painel.add_child(coluna)
 	coluna.add_child(Estilo.titulo(c.nome, 24, Estilo.DESTAQUE))
 	var monstros: Array = []
-	for grupo: Array in ficha.grupos:
-		for id: String in grupo:
-			var nome: String = MonstrosDB.FICHAS[id].nome
-			if not nome in monstros:
-				monstros.append(nome)
+	for andar: Array in ficha.grupos:
+		for grupo: Array in andar:
+			for id: String in grupo:
+				if not MonstrosDB.nome(id) in monstros:
+					monstros.append(MonstrosDB.nome(id))
 	var texto := Estilo.rotulo("Nível %d, %d andares.\nMonstros: %s.\nChefe: %s. Quem o derrota sela o calabouço e recebe %d de ouro." % [ficha.nivel, ficha.andares,
 		TelaCampanha.juntar(monstros), ficha.chefe[0].nome, ficha.recompensa], 15)
 	texto.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

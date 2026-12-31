@@ -32,12 +32,13 @@ var vencedor := -1
 
 # --- Preparação da partida ---
 
+## id_mapa: um estilo de MapasDB, que sorteia o campo, ou um mapa fixo.
 func iniciar(configs: Array, id_mapa: String, semente := -1) -> void:
 	if semente >= 0:
 		rng.seed = semente
 	else:
 		rng.randomize()
-	mapa = Mapa.carregar(id_mapa)
+	mapa = Mapa.gerar(id_mapa, rng.seed) if MapasDB.ESTILOS.has(id_mapa) else Mapa.carregar(id_mapa)
 	var usados := [0, 0]
 	for config: Dictionary in configs:
 		var p := Personagem.criar(config)
@@ -181,27 +182,82 @@ func em(casa: Vector2i) -> Personagem:
 	return null
 
 
+## Movimento que o personagem tem para gastar agora, já contando o terreno em que está.
+func movimento(p: Personagem) -> int:
+	var disponivel := p.movimento_disponivel(turno)
+	return disponivel - _custo_partida(p, disponivel) if disponivel > 0 else 0
+
+
 ## Casas que o personagem alcança, com o custo em movimento de cada uma.
 ## limite: usa outra quantidade de movimento no lugar da disponível.
 func casas_movimento(p: Personagem, limite := -1) -> Dictionary:
-	var custos := {p.pos: 0}
-	if limite < 0:
-		limite = p.movimento_disponivel(turno)
+	var rotas := _rotas(p, p.movimento_disponivel(turno) if limite < 0 else limite)
+	var custos := {}
+	for casa: Vector2i in rotas:
+		if casa != p.pos:
+			custos[casa] = rotas[casa][0]
+	return custos
+
+
+## Gasto ao começar a se mover: a trilha devolve 1, e o pântano cobra 1 a mais.
+## O pântano não prende quem só tem 1 de movimento e ainda não andou.
+func _custo_partida(p: Personagem, disponivel: int) -> int:
+	match mapa.terreno(p.pos):
+		"trilha": return 0 if p.trilha else -1
+		"pantano": return 1 if disponivel > 1 or p.mov_gasto > 0 else 0
+	return 0
+
+
+## Melhor rota até cada casa: [custo, se já usou a trilha, saídas do alcance de inimigos, casa anterior].
+## Vale primeiro o menor custo, depois guardar a trilha, depois sair menos do alcance de inimigos.
+func _rotas(p: Personagem, limite: int, alcances := []) -> Dictionary:
+	var rotas := {}
+	if limite <= 0:
+		return rotas
+	var ocupadas := {}
+	for outro in personagens:
+		if outro.vivo():
+			ocupadas[outro.pos] = true
 	var direcoes := Mapa.RETAS.duplicate()
 	if p.soma("diagonal", turno) > 0:
 		direcoes.append_array(Mapa.DIAGONAIS)
-	var fila: Array[Vector2i] = [p.pos]
-	while not fila.is_empty():
-		var casa: Vector2i = fila.pop_front()
-		if custos[casa] >= limite:
-			continue
-		for direcao: Vector2i in direcoes:
-			var nova := casa + direcao
-			if mapa.livre(nova) and em(nova) == null and not custos.has(nova):
-				custos[nova] = custos[casa] + 1
-				fila.append(nova)
-	custos.erase(p.pos)
-	return custos
+	var partida := _custo_partida(p, limite)
+	rotas[p.pos] = [partida, int(p.trilha or mapa.terreno(p.pos) == "trilha"), 0, p.pos]
+	var filas := {partida: [p.pos]}
+	for custo in range(partida, limite + 1):
+		# A fila pode crescer durante a volta: entrar na trilha pela primeira vez sai de graça.
+		var fila: Array = filas.get(custo, [])
+		var i := 0
+		while i < fila.size():
+			var casa: Vector2i = fila[i]
+			i += 1
+			var rota: Array = rotas[casa]
+			if rota[0] != custo:
+				continue
+			for direcao: Vector2i in direcoes:
+				var nova := casa + direcao
+				if ocupadas.has(nova) or not mapa.livre(nova):
+					continue
+				var gasto := custo + mapa.custo(nova)
+				if gasto > limite:
+					continue
+				var usou: int = rota[1]
+				if usou == 0 and mapa.terreno(nova) == "trilha":
+					usou = 1
+					gasto -= 1
+				var saidas: int = rota[2]
+				for alcance: Array[Vector2i] in alcances:
+					if casa in alcance and not nova in alcance:
+						saidas += 1
+				if rotas.has(nova):
+					var atual: Array = rotas[nova]
+					if atual[0] < gasto or atual[0] == gasto and (atual[1] < usou or atual[1] == usou and atual[2] <= saidas):
+						continue
+				rotas[nova] = [gasto, usou, saidas, casa]
+				if not filas.has(gasto):
+					filas[gasto] = []
+				filas[gasto].append(nova)
+	return rotas
 
 
 func casas_arma(p: Personagem) -> Array[Vector2i]:
@@ -222,6 +278,7 @@ func alvos_carta(p: Personagem, id: String) -> Array[Vector2i]:
 		casas = casas.filter(func(casa: Vector2i) -> bool: return mapa.casas_da_linha(p.pos, casa, Mapa.distancia(p.pos, casa)).all(func(c: Vector2i) -> bool: return em(c) == null))
 	match carta.alvo:
 		"inimigo": return inimigos_em(p, casas)
+		"aliado": return casas.filter(func(casa: Vector2i) -> bool: return em(casa) != null and em(casa).time == p.time)
 		"casa_livre": return casas.filter(func(casa: Vector2i) -> bool: return em(casa) == null)
 	return casas
 
@@ -597,42 +654,29 @@ func _cmd_mover(p: Personagem, casa: Vector2i) -> String:
 	var erro := motivo_mover(p)
 	if erro != "":
 		return erro
-	var custos := casas_movimento(p)
-	if not custos.has(casa):
+	if not casas_movimento(p).has(casa):
 		return "Casa fora do movimento disponível."
+	var caminho := caminho_ate(p, casa)
 	if em_deslocar():
 		pilha.pop_back()
 	else:
 		_iniciar_acao(p)
-	pilha.append({"t": "mover", "p": p, "caminho": caminho_ate(p, casa, custos)})
+	var partida := _custo_partida(p, p.movimento_disponivel(turno))
+	p.mov_gasto += partida
+	if partida != 0:
+		_evento("terreno", {"p": p, "terreno": mapa.terreno(p.pos), "casa": p.pos})
+	p.trilha = p.trilha or partida < 0
+	pilha.append({"t": "mover", "p": p, "caminho": caminho})
 	return ""
 
 
-## Casas percorridas até o destino, sem a de origem. Entre os caminhos mais curtos,
-## usa o que menos sai do alcance de inimigos.
-func caminho_ate(p: Personagem, destino: Vector2i, custos: Dictionary) -> Array[Vector2i]:
-	var direcoes := Mapa.RETAS.duplicate()
-	if p.soma("diagonal", turno) > 0:
-		direcoes.append_array(Mapa.DIAGONAIS)
+## Casas percorridas até o destino, sem a de origem.
+func caminho_ate(p: Personagem, destino: Vector2i) -> Array[Vector2i]:
 	var alcances := do_time(1 - p.time).map(func(inimigo: Personagem) -> Array[Vector2i]: return casas_arma(inimigo))
-	var saidas := {p.pos: 0}
-	var anterior := {}
-	# casas_movimento devolve as casas da mais próxima para a mais distante.
-	for casa: Vector2i in custos:
-		for direcao: Vector2i in direcoes:
-			var de := casa + direcao
-			if not saidas.has(de) or custos.get(de, 0) != custos[casa] - 1:
-				continue
-			var n: int = saidas[de]
-			for alcance: Array[Vector2i] in alcances:
-				if de in alcance and not casa in alcance:
-					n += 1
-			if not saidas.has(casa) or n < saidas[casa]:
-				saidas[casa] = n
-				anterior[casa] = de
+	var rotas := _rotas(p, p.movimento_disponivel(turno), alcances)
 	var caminho: Array[Vector2i] = [destino]
-	while anterior[caminho[0]] != p.pos:
-		caminho.push_front(anterior[caminho[0]])
+	while rotas[caminho[0]][3] != p.pos:
+		caminho.push_front(rotas[caminho[0]][3])
 	return caminho
 
 
@@ -656,16 +700,24 @@ func _passo_mover(t: Dictionary) -> void:
 	var de: Array[Personagem] = []
 	var emboscado := false
 	var antes := p.pos
+	var trilha := Vector2i(-1, -1)
 	while p.vivo() and de.is_empty() and not emboscado and not t.caminho.is_empty() and p.movimento_disponivel(turno) > 0:
+		var custo := 1 if t.get("recuo", false) else mapa.custo(t.caminho[0])
+		if custo > p.movimento_disponivel(turno):
+			break
 		var casa: Vector2i = t.caminho.pop_front()
 		de = saidas_do_alcance(p, [casa] as Array[Vector2i])
-		p.mov_gasto += 1
+		if not t.get("recuo", false) and not p.trilha and mapa.terreno(casa) == "trilha":
+			p.trilha = true
+			trilha = casa
+			custo -= 1
+		p.mov_gasto += custo
 		antes = p.pos
 		p.pos = casa
 		emboscado = not _emboscadores(p, antes).is_empty()
 		trecho.append(casa)
 	if not trecho.is_empty():
-		_evento("mover", {"p": p, "caminho": trecho})
+		_evento("mover", {"p": p, "caminho": trecho, "trilha": trilha})
 		_log("%s se moveu %d." % [p.nome, trecho.size()])
 	if emboscado:
 		_emboscar(p, antes)
@@ -999,8 +1051,13 @@ func _aplicar_efeito(t: Dictionary, p: Personagem, carta: Dictionary, efeito: Di
 		"reduzir":
 			ref.reducao += efeito.valor
 		"curar":
-			p.vida = mini(p.vida_max, p.vida + efeito.valor)
-			_evento("cura", {"p": p, "valor": efeito.valor, "vida": p.vida})
+			var quem := em(t.casa) if efeito.get("no_alvo", false) else p
+			if quem != null:
+				quem.vida = mini(quem.vida_max, quem.vida + efeito.valor)
+				_evento("cura", {"p": quem, "valor": efeito.valor, "vida": quem.vida})
+		"refazer":
+			if em(t.casa) != null:
+				em(t.casa).remontou = false
 		"perder_vida":
 			_ferir(p, efeito.valor)
 		"temp":
@@ -1009,7 +1066,10 @@ func _aplicar_efeito(t: Dictionary, p: Personagem, carta: Dictionary, efeito: Di
 				valor = p.dados_arma().dano
 			if not efeito.get("acumula", true):
 				p.temps = p.temps.filter(func(e: Dictionary) -> bool: return e.chave != efeito.chave)
-			for quem: Personagem in do_time(p.time) if efeito.get("time", false) else [p]:
+			var afetados: Array[Personagem] = [p]
+			if efeito.get("no_alvo", false):
+				afetados.assign([em(t.casa)] if em(t.casa) != null else [])
+			for quem: Personagem in do_time(p.time) if efeito.get("time", false) else afetados:
 				_temp(quem, efeito.chave, valor, efeito.get("inicio", 0), efeito.get("turnos", 1))
 		"compra_ate":
 			p.compra_ate = maxi(p.compra_ate, efeito.valor)
@@ -1169,6 +1229,11 @@ func _declarar_ataques(p: Personagem, alvos: Array[Personagem], spec: Dictionary
 		bonus += passivo.get("dano", 0) + (passivo.get("dano_magico", 0) if magico else 0)
 	if p.furioso:
 		bonus += 2
+	if p.traco("elite"):
+		bonus += 1
+	bonus += p.vinganca
+	if com_arma and do_time(p.time).any(func(outro: Personagem) -> bool: return outro != p and outro.traco("lider")):
+		bonus += 1
 	if com_arma:
 		bonus += p.consumir("forca_interior", turno)
 	# Só as habilidades são magias; o ataque do Cajado não é.
@@ -1376,6 +1441,18 @@ func _aplicar_golpe(t: Dictionary, golpe: Dictionary) -> void:
 
 
 func _ferir(p: Personagem, dano: int) -> void:
+	_perder_vida(p, dano)
+	if acabou:
+		return
+	var vivos := [not do_time(0).is_empty(), not do_time(1).is_empty()]
+	if vivos[0] and vivos[1]:
+		return
+	acabou = true
+	vencedor = EMPATE if not vivos[0] and not vivos[1] else (0 if vivos[0] else 1)
+	_log("Empate!" if vencedor == EMPATE else "Vitória do time %s!" % NOMES_TIME[vencedor])
+
+
+func _perder_vida(p: Personagem, dano: int) -> void:
 	p.vida = maxi(0, p.vida - dano)
 	_evento("dano", {"p": p, "valor": dano, "vida": p.vida})
 	if not p.vivo() and p.traco("remontar") and not p.remontou:
@@ -1392,12 +1469,19 @@ func _ferir(p: Personagem, dano: int) -> void:
 		return
 	_evento("queda", {"p": p})
 	_log("%s caiu!" % p.nome)
-	var vivos := [not do_time(0).is_empty(), not do_time(1).is_empty()]
-	if vivos[0] and vivos[1]:
-		return
-	acabou = true
-	vencedor = EMPATE if not vivos[0] and not vivos[1] else (0 if vivos[0] else 1)
-	_log("Empate!" if vencedor == EMPATE else "Vitória do time %s!" % NOMES_TIME[vencedor])
+	for aliado in do_time(p.time):
+		if aliado.traco("vinganca"):
+			aliado.vinganca += 1
+			_evento("vinganca", {"p": aliado})
+			_log("%s quer vingança!" % aliado.nome)
+	if p.traco("corrompido"):
+		_evento("explosao", {"p": p})
+		_log("%s explode em %s!" % [p.nome, MonstrosDB.ENERGIA])
+		for outro in personagens:
+			var d := (outro.pos - p.pos).abs()
+			# Uma explosão pode derrubar outro corrompido, que explode em seguida.
+			if outro.vivo() and maxi(d.x, d.y) == 1:
+				_perder_vida(outro, MonstrosDB.EXPLOSAO)
 
 
 func _passo_condicao(t: Dictionary) -> void:
@@ -1435,8 +1519,9 @@ func _passo_fim_turno(t: Dictionary) -> void:
 				if p.monstro == "":
 					_pedir_escolha(p, "vigor", "%s: escolha o vigor passivo" % p.nome, ["F", "D", "I"])
 				else:
-					p.reserva.M += Balanceamento.VIGOR_PASSIVO
-					_evento("vigor", {"p": p, "id": "", "tipo": "M", "valor": Balanceamento.VIGOR_PASSIVO})
+					var ganho := Balanceamento.VIGOR_PASSIVO + (1 if p.traco("corrompido") else 0)
+					p.reserva.M += ganho
+					_evento("vigor", {"p": p, "id": "", "tipo": "M", "valor": ganho})
 		return
 	pilha.pop_back()
 	turno += 1

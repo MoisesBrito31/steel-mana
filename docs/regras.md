@@ -1,6 +1,6 @@
 # Steel & Mana: regras do jogo
 
-**Versão 2.31.** Regras implementadas no primeiro protótipo.
+**Versão 2.33.** Regras implementadas no primeiro protótipo.
 
 Marcadores como **[P-21]** apontam para uma decisão em aberto em [pendencias.md](pendencias.md). As cartas estão em [cartas.md](cartas.md).
 
@@ -188,6 +188,7 @@ Para permitir isso depois, o código deve aceitar novos tipos de recurso e carta
 - Somente em linha reta, sem diagonal, salvo efeito de carta (Acrobacia).
 - Distância: `abs(destino.x - origem.x) + abs(destino.y - origem.y)`.
 - Movimento disponível = movimento base + bônus − restrições de equipamento.
+- O terreno muda o gasto (seção 8.2).
 
 Fluxo do modo de movimentação:
 
@@ -225,9 +226,33 @@ Na matriz, `1` é casa afetada e `0` não afetada.
 
 ### 8.1. Mapas
 
-O tamanho do tabuleiro varia por mapa. Cada mapa é um cenário próprio, com seu desenho, obstáculos e áreas de entrada dos times. Esses dados ficam fora do código.
+Cada combate acontece em um campo novo de 10 × 10 casas. O **estilo** define o cenário e o que costuma aparecer. Entradas, terrenos e obstáculos são sorteados.
 
-O primeiro mapa de teste tem 10 × 10 casas.
+| Estilo | O que o marca |
+|---|---|
+| Clareira | Campo aberto, com lagos pequenos |
+| Margem do Rio | Um rio corta o campo, e a trilha o atravessa por uma ponte |
+| Pântano | Vários brejos e lagos, árvores mortas |
+| Ruínas | Muitos obstáculos: muros e colunas |
+| Caverna | Lagos, cristais e, às vezes, um rio subterrâneo |
+| Covil | Brejos, ossadas e pedras pontudas |
+
+Todo campo tem uma trilha, e todos sempre se alcançam sem pisar na água. No menu, o jogador escolhe o estilo ou deixa sortear. A Arena de Treino, de desenho fixo, serve aos testes.
+
+### 8.2. Terrenos
+
+| Terreno | Efeito |
+|---|---|
+| Água | Entrar em cada casa gasta 2 de movimento |
+| Trilha | Começar a se mover nela ou pisar nela dá +1 de movimento, uma vez por turno |
+| Pântano | Quem começa a se mover nele gasta 1 de movimento a mais, a cada deslocamento. Entrar e atravessar custa o normal |
+
+- Quem só tem 1 de movimento e ainda não andou no turno consegue sair do pântano assim mesmo.
+- A trilha não solta quem está enraizado, atordoado ou sem movimento.
+- O personagem escolhe sozinho o caminho mais barato até a casa de destino.
+- Investida, Salto do Tigre, Voo, empurrões e o recuo do Covarde não são afetados pelo terreno.
+- O terreno não muda alcance, linha de visão nem dano.
+- Parar o cursor sobre a casa mostra o nome e o efeito.
 
 ## 9. Corpo: equipamentos
 
@@ -371,7 +396,7 @@ O motor informa o que aconteceu, em ordem, e a interface anima. As animações n
 | CorposDB | Armas, armaduras e escudos |
 | DesvantagensDB | Desvantagens |
 | MonstrosDB | Monstros, traços, armas naturais, cartas e encontros |
-| MapasDB | Tamanho, obstáculos e áreas de entrada |
+| MapasDB | Terrenos, estilos de campo e mapas fixos |
 
 Princípios:
 
@@ -422,10 +447,14 @@ São controlados sempre pela IA e seguem as mesmas regras dos personagens: baral
 
 | Monstro | Vida | Mover | Mão | Agilidade | Arma | Traços |
 |---|---:|---:|---:|---:|---|---|
-| Lobo Corrompido | 7 | 4 | 3 | 1 | Presas: 3 de dano, alcance 1, 2M | Matilha |
+| Lobo | 7 | 4 | 3 | 1 | Presas: 3 de dano, alcance 1, 2M | Matilha |
+| Lobo Alfa | 13 | 4 | 3 | 2 | Presas do Alfa: 4 de dano, alcance 1, 2M | Matilha, Líder |
 | Goblin Lanceiro | 12 | 3 | 3 | 1 | Lança Torta: 3 de dano, alcance 2, 2M | Covarde |
 | Goblin Arqueiro | 10 | 3 | 3 | 1 | Arco de Tendão: 3 de dano, alcance 4, 2M | Covarde |
+| Goblin Xamã | 10 | 3 | 3 | 1 | Cajado de Osso: 2 de dano mágico, alcance 4, 2M | Covarde |
+| Goblin Campeão | 17 | 3 | 3 | 1 | Cutelo de Guerra: 4 de dano, alcance 1, 3M | Vingança |
 | Esqueleto | 13 | 3 | 3 | 0 | Lâmina Óssea: 4 de dano, alcance 1, 3M | Só Ossos, Remontar |
+| Necromante | 14 | 3 | 3 | 0 | Cajado de Osso: 2 de dano mágico, alcance 4, 2M | Só Ossos |
 | Ogro | 37 | 3 | 4 | 0 | Clava de Tronco: 8 de dano, alcance 1, com diagonais, 5M | Brutamontes |
 | Dragão Jovem | 44 | 3 | 4 | 2 | Garras de Dragão: 5 de dano, alcance 1, com diagonais, 4M | Fúria |
 
@@ -437,15 +466,26 @@ São controlados sempre pela IA e seguem as mesmas regras dos personagens: baral
 | Remontar | Na primeira vez que cair no combate, volta com 5 de vida. |
 | Brutamontes | Seus ataques com arma empurram o alvo 1 casa. |
 | Fúria | Com metade da vida ou menos, causa +2 de dano e pode atacar com a arma uma vez a mais por turno. |
+| Líder | Enquanto estiver de pé, os ataques com arma dos outros aliados causam +1 de dano. |
+| Vingança | Cada vez que um aliado cai, causa +1 de dano até o fim do combate. |
 
-No menu, o jogador monta o grupo com 1 a 4 monstros, iguais ou misturados, ou usa um encontro pronto. O mapa segue o monstro mais forte do grupo.
+**Versões:** qualquer monstro pode vir em uma delas, que se soma aos traços dele.
+
+| Versão | Efeito | Como reconhecer |
+|---|---|---|
+| De Elite | Metade a mais de vida, e +1 de dano em todos os ataques | Maior, com coleira de ouro e olhos vermelhos |
+| Corrompido | Ganha 1M a mais por turno. Ao cair, explode: todos nas casas vizinhas perdem 3 de vida, inclusive aliados dele | Arroxeado, com cristais de Miasma |
+
+Uma explosão pode derrubar outro corrompido, que explode também. Se ela levar os últimos dos dois lados, é empate.
+
+No menu, o jogador monta o grupo com 1 a 4 monstros, iguais ou misturados, ou usa um encontro pronto, e escolhe a versão do grupo: comum, elite ou corrompido.
 
 **Encontros prontos** (o nível é o recomendado para um herói sozinho):
 
-| Nível | Encontro | Monstros | Mapa |
-|---|---|---|---|
-| 1 | Matilha Faminta | 3 Lobos Corrompidos | Clareira |
-| 2 | Emboscada Goblin | 2 Goblins Lanceiros e 1 Arqueiro | Clareira |
-| 3 | Cripta Aberta | 2 Esqueletos | Ruínas |
-| 4 | Ponte do Ogro | 1 Ogro | Ruínas |
-| 5 | Covil do Dragão | 1 Dragão Jovem | Covil |
+| Nível | Encontro | Monstros |
+|---|---|---|
+| 1 | Matilha Faminta | 3 Lobos |
+| 2 | Emboscada Goblin | 2 Goblins Lanceiros e 1 Arqueiro |
+| 3 | Cripta Aberta | 2 Esqueletos |
+| 4 | Ponte do Ogro | 1 Ogro |
+| 5 | Covil do Dragão | 1 Dragão Jovem |

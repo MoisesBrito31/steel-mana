@@ -18,6 +18,10 @@ var melhorias: Array[String] = []
 
 ## Só dos monstros: ficha em MonstrosDB e valores que substituem os dos personagens.
 var monstro := ""
+var variante := ""
+var tracos: Array = []
+## Dano ganho com a Vingança.
+var vinganca := 0
 var movimento_base := Balanceamento.MOVIMENTO
 var tamanho_mao := Balanceamento.MAO
 var agilidade := 0
@@ -36,6 +40,8 @@ var compra_ate := 0
 
 # Reiniciados a cada turno.
 var mov_gasto := 0
+## Já recebeu o movimento da trilha neste turno.
+var trilha := false
 var modos_usados := {}
 var acumulos := {}
 var atacou := false
@@ -55,6 +61,8 @@ static func criar(config: Dictionary) -> Personagem:
 	p.monstro = config.get("monstro", "")
 	if p.monstro != "":
 		var ficha: Dictionary = MonstrosDB.FICHAS[p.monstro]
+		p.variante = config.get("variante", "")
+		p.tracos = MonstrosDB.tracos(p.monstro + (":" + p.variante if p.variante != "" else ""))
 		p.vida = ficha.vida
 		p.vida_max = ficha.vida
 		p.movimento_base = ficha.movimento
@@ -73,7 +81,7 @@ func fadigas() -> int:
 
 
 func traco(id: String) -> bool:
-	return monstro != "" and id in MonstrosDB.FICHAS[monstro].tracos
+	return id in tracos
 
 
 ## Problemas que impedem a partida; vazio se estiver tudo certo.
@@ -135,7 +143,7 @@ static func avisos(config: Dictionary) -> PackedStringArray:
 func clonar() -> Personagem:
 	var n := Personagem.new()
 	for campo: String in ["indice", "time", "nome", "nivel", "vida", "vida_max", "pos", "arma", "armadura", "escudo",
-			"monstro", "movimento_base", "tamanho_mao", "agilidade", "remontou", "furioso", "compra_ate", "mov_gasto", "atacou", "causou_dano", "usou_magia_ataque"]:
+			"monstro", "variante", "tracos", "vinganca", "movimento_base", "tamanho_mao", "agilidade", "remontou", "furioso", "compra_ate", "mov_gasto", "trilha", "atacou", "causou_dano", "usou_magia_ataque"]:
 		n.set(campo, get(campo))
 	n.reserva = reserva.duplicate()
 	n.baralho = baralho.duplicate()
@@ -193,6 +201,7 @@ func movimento_disponivel(turno: int) -> int:
 
 func novo_turno(turno: int) -> void:
 	mov_gasto = 0
+	trilha = false
 	modos_usados = {}
 	acumulos = {}
 	atacou = false

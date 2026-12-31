@@ -612,7 +612,7 @@ func _mostrar_resumido(painel: VBoxContainer, p: Personagem) -> void:
 	dados.add_child(numeros)
 	for tipo: String in _tipos_vigor(p):
 		numeros.add_child(Gema.criar(tipo, str(p.reserva[tipo]), 24))
-	numeros.add_child(Estilo.rotulo("Mover %d   Mão %d" % [p.movimento_disponivel(combate.turno), p.mao.size()], 12, Estilo.APAGADO))
+	numeros.add_child(Estilo.rotulo("Mover %d   Mão %d" % [combate.movimento(p), p.mao.size()], 12, Estilo.APAGADO))
 	var condicoes := p.condicoes.keys().filter(func(c: String) -> bool: return p.com_condicao(c, combate.turno))
 	if not condicoes.is_empty():
 		dados.add_child(Estilo.rotulo(", ".join(condicoes).capitalize(), 12, Color("cbb3ff")))
@@ -627,7 +627,7 @@ func _texto_resumido(p: Personagem) -> String:
 	if p.monstro == "":
 		return "%s, nível %d\n%d cartas no baralho, %d no descarte" % [p.nome, p.nivel, p.baralho.size(), p.descarte.size()]
 	var texto := "%s\n%s" % [CorposDB.ficha("arma", p.arma).nome, CorposDB.ficha("arma", p.arma).texto]
-	for id: String in MonstrosDB.FICHAS[p.monstro].tracos:
+	for id: String in p.tracos:
 		texto += "\n%s: %s" % [MonstrosDB.TRACOS[id].nome, MonstrosDB.TRACOS[id].texto]
 	return texto
 
@@ -665,7 +665,7 @@ func _mostrar_personagem(painel: VBoxContainer, p: Personagem) -> void:
 	painel.add_child(vigor)
 	var numeros := HBoxContainer.new()
 	painel.add_child(numeros)
-	for par: Array in [["Mover", p.movimento_disponivel(combate.turno)], ["Mão", p.mao.size()], ["Baralho", p.baralho.size()], ["Descarte", p.descarte.size()]]:
+	for par: Array in [["Mover", combate.movimento(p)], ["Mão", p.mao.size()], ["Baralho", p.baralho.size()], ["Descarte", p.descarte.size()]]:
 		var grupo := VBoxContainer.new()
 		grupo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grupo.add_theme_constant_override("separation", -4)
@@ -688,8 +688,8 @@ func _mostrar_itens(painel: VBoxContainer, p: Personagem, tamanho: Vector2) -> v
 	for id in p.melhorias:
 		itens.add_child(_miniatura(id, "%s (melhoria ativa)\n%s" % [Cartas.nome(id), Cartas.obter(id).texto], Estilo.DESTAQUE, tamanho))
 	if p.monstro != "":
-		for id: String in MonstrosDB.FICHAS[p.monstro].tracos:
-			var traco := Estilo.selo(MonstrosDB.TRACOS[id].nome + (" ativa" if id == "furia" and p.furioso else ""), Estilo.MOLDURAS.monstro)
+		for id: String in p.tracos:
+			var traco := Estilo.selo(MonstrosDB.TRACOS[id].nome + (" ativa" if id == "furia" and p.furioso else " +%d" % p.vinganca if id == "vinganca" and p.vinganca > 0 else ""), Estilo.MOLDURAS.monstro)
 			traco.mouse_filter = Control.MOUSE_FILTER_PASS
 			traco.tooltip_text = MonstrosDB.TRACOS[id].texto
 			itens.add_child(traco)
@@ -804,7 +804,7 @@ func _atualizar_acoes() -> void:
 	if adversario_perdeu and not engajando:
 		_dica.text = "Adversário atordoado! Você pode agir em sequência até encerrar o turno."
 	var motivo_mover := combate.motivo_mover(ativo)
-	var mover := Estilo.botao("Mover (%d)" % ativo.movimento_disponivel(combate.turno), _entrar_modo_mover, motivo_mover)
+	var mover := Estilo.botao("Mover (%d)" % combate.movimento(ativo), _entrar_modo_mover, motivo_mover)
 	mover.disabled = motivo_mover != ""
 	if not engajando:
 		_acoes.add_child(mover)
@@ -1055,9 +1055,12 @@ func _ao_apontar_casa(_casa: Vector2i) -> void:
 func _texto_mover() -> String:
 	var custos := combate.casas_movimento(ativo)
 	if custos.has(_tabuleiro.apontada):
-		for inimigo in combate.saidas_do_alcance(ativo, combate.caminho_ate(ativo, _tabuleiro.apontada, custos)):
+		for inimigo in combate.saidas_do_alcance(ativo, combate.caminho_ate(ativo, _tabuleiro.apontada)):
 			if _tabuleiro.peca_de(inimigo).classe == "soldado" or inimigo.monstro == "dragao":
 				return "Cuidado: este caminho sai do alcance de %s, que pode reagir." % inimigo.nome
+		var tipo := combate.mapa.terreno(_tabuleiro.apontada)
+		if tipo != "":
+			return "%s: %s" % [MapasDB.TERRENOS[tipo].nome, MapasDB.TERRENOS[tipo].texto]
 	return "Escolha uma casa para mover %s.%s" % [ativo.nome, " As douradas engajam o inimigo." if not _tabuleiro.area.is_empty() else ""]
 
 

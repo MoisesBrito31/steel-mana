@@ -196,14 +196,24 @@ Usadas só pela IA e pagas com Miasma (M). As regras dos monstros estão na seç
 | `varrer_com_a_cauda` | Varrer com a Cauda | Ataque | 5 | 2M | Quando um inimigo sair do seu alcance, ataque-o com sua arma. Ele não pode usar esquivas. |
 | `rugido` | Rugido Aterrador | Tática | 5 | 5M | Alcance 3. Atordoe um inimigo: ele não faz mais nada neste turno. |
 | `coracao_em_brasa` | Coração em Brasa | Melhoria | 5 | 3M | No final de cada turno, ganhe 1 de energia. |
+| `marcar_presa` | Marcar a Presa | Tática | 1 | 2M | Alcance 4. Até o final do turno, os ataques contra um inimigo causam +2 de dano. |
+| `remendo_tribal` | Remendo Tribal | Tática | 2 | 3M | Alcance 4. Outro aliado recupera 5 de vida. |
+| `tambor_de_guerra` | Tambor de Guerra | Tática | 2 | 3M | Até o final do turno, você e todos os seus aliados causam +1 de dano e têm +1 de movimento. |
+| `praga` | Praga | Tática | 2 | 3M | Alcance 4. Envenene um inimigo: ele perde 2 de vida no final deste turno e do próximo. |
+| `escudo_de_sucata` | Escudo de Sucata | Defesa | 2 | 2M | Em resposta a um ataque contra você, reduza o dano dele em 4. |
+| `reerguer_ossos` | Reerguer Ossos | Tática | 3 | 3M | Alcance 4. Outro aliado recupera 4 de vida. Se já se remontou, pode se remontar mais uma vez. |
 
 **Baralhos:**
 
 | Monstro | Miasma | Miasma Denso | Cartas |
 |---|---:|---:|---|
-| Lobo Corrompido | 4 | 0 | Bote, Dilacerar, Couro Grosso, Uivo |
+| Lobo | 4 | 0 | Bote, Dilacerar, Couro Grosso, Uivo |
+| Lobo Alfa | 4 | 0 | Bote, Marcar a Presa, Couro Grosso, Uivo |
 | Goblin Lanceiro | 4 | 0 | Golpe Sujo, Rede, Esquiva Covarde, Dilacerar |
 | Goblin Arqueiro | 4 | 0 | Ponta Envenenada, Rede, Esquiva Covarde, Dilacerar |
+| Goblin Xamã | 4 | 1 | Remendo Tribal, Tambor de Guerra, Praga, Esquiva Covarde |
+| Goblin Campeão | 4 | 1 | Bote, Golpe Sujo, Escudo de Sucata, Dilacerar |
 | Esqueleto | 3 | 2 | Contragolpe Morto, Mão da Cova, Toque Sepulcral, Muralha de Ossos |
+| Necromante | 3 | 2 | Reerguer Ossos, Mão da Cova, Praga, Muralha de Ossos |
 | Ogro | 5 | 2 | Pancada no Chão, Arremessar Pedra, Sede de Sangue, Carne que Fecha, Passada Pesada, Couro Grosso |
 | Dragão Jovem | 5 | 3 | Sopro de Fogo, Bater de Asas, Voo, Escamas, Varrer com a Cauda, Rugido Aterrador, Coração em Brasa |

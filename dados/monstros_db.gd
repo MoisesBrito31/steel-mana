@@ -12,11 +12,28 @@ const TRACOS := {
 	"remontar": {"nome": "Remontar", "texto": "Na primeira vez que cair no combate, volta com 5 de vida."},
 	"brutamontes": {"nome": "Brutamontes", "texto": "Seus ataques com arma empurram o alvo 1 casa."},
 	"furia": {"nome": "Fúria", "texto": "Com metade da vida ou menos, causa +2 de dano e pode atacar com a arma uma vez a mais por turno."},
+	"lider": {"nome": "Líder", "texto": "Enquanto estiver de pé, os ataques com arma dos outros aliados causam +1 de dano."},
+	"vinganca": {"nome": "Vingança", "texto": "Cada vez que um aliado cai, causa +1 de dano até o fim do combate."},
+	"elite": {"nome": "Elite", "texto": "Tem metade a mais de vida, e seus ataques causam +1 de dano."},
+	"corrompido": {"nome": "Corrompido", "texto": "Ganha 1 de Miasma a mais por turno. Ao cair, explode: todos nas casas vizinhas perdem 3 de vida, inclusive aliados."},
 }
+
+## Versões que qualquer monstro pode ter. Escreve-se "lobo:elite". O traço tem o mesmo id da versão.
+const VARIANTES := {
+	"elite": {"nome": "%s de Elite", "vida": 1.5},
+	"corrompido": {"nome": "%s Corrompido", "vida": 1.0},
+}
+const EXPLOSAO := 3
 
 const ARMAS := {
 	"presas": {"nome": "Presas", "tipo": "corpo", "maos": 1, "dano": 3, "alcance": CorposDB.RETO_1, "modos": [
 		{"nome": "Mordida", "custo": {"M": 2}, "por_turno": true}]},
+	"presas_alfa": {"nome": "Presas do Alfa", "tipo": "corpo", "maos": 1, "dano": 4, "alcance": CorposDB.RETO_1, "modos": [
+		{"nome": "Mordida", "custo": {"M": 2}, "por_turno": true}]},
+	"cutelo": {"nome": "Cutelo de Guerra", "tipo": "corpo", "maos": 1, "dano": 4, "alcance": CorposDB.RETO_1, "modos": [
+		{"nome": "Cutilada", "custo": {"M": 3}, "por_turno": true}]},
+	"cajado_osso": {"nome": "Cajado de Osso", "tipo": "projetil", "maos": 2, "dano": 2, "magico": true, "alcance": CorposDB.DIST_4, "modos": [
+		{"nome": "Faísca de Miasma", "custo": {"M": 2}, "por_turno": true}]},
 	"lanca_goblin": {"nome": "Lança Torta", "tipo": "corpo", "maos": 2, "dano": 3, "alcance": CorposDB.RETO_2, "modos": [
 		{"nome": "Estocada", "custo": {"M": 2}, "por_turno": true}]},
 	"arco_goblin": {"nome": "Arco de Tendão", "tipo": "projetil", "maos": 2, "dano": 3, "alcance": CorposDB.DIST_4, "modos": [
@@ -49,7 +66,25 @@ const CARTAS := {
 	"uivo": {"nome": "Uivo", "tipo": "habilidade", "subtipo": "tatica", "classe": "monstro", "nivel": 1, "custo": {"M": 2},
 		"texto": "Até o final do turno, os ataques de todos os seus aliados e os seus causam +1 de dano.",
 		"efeitos": [{"tipo": "temp", "chave": "dano_causado", "valor": 1, "time": true}]},
+	"marcar_presa": {"nome": "Marcar a Presa", "tipo": "habilidade", "subtipo": "tatica", "classe": "monstro", "nivel": 1, "custo": {"M": 2},
+		"texto": "Alcance 4. Até o final do turno, os ataques contra um inimigo causam +2 de dano.",
+		"alvo": "inimigo", "alcance": {"tipo": "distancia", "alcance_min": 1, "alcance_max": 4},
+		"efeitos": [{"tipo": "temp", "chave": "exposto", "valor": 2, "no_alvo": true}]},
 	# --- Goblins ---
+	"remendo_tribal": {"nome": "Remendo Tribal", "tipo": "habilidade", "subtipo": "tatica", "classe": "monstro", "nivel": 2, "custo": {"M": 3},
+		"texto": "Alcance 4. Outro aliado recupera 5 de vida.",
+		"alvo": "aliado", "alcance": {"tipo": "distancia", "alcance_min": 1, "alcance_max": 4},
+		"efeitos": [{"tipo": "curar", "valor": 5, "no_alvo": true}]},
+	"tambor_de_guerra": {"nome": "Tambor de Guerra", "tipo": "habilidade", "subtipo": "tatica", "classe": "monstro", "nivel": 2, "custo": {"M": 3},
+		"texto": "Até o final do turno, você e todos os seus aliados causam +1 de dano e têm +1 de movimento.",
+		"efeitos": [{"tipo": "temp", "chave": "dano_causado", "valor": 1, "time": true}, {"tipo": "temp", "chave": "movimento", "valor": 1, "time": true}]},
+	"praga": {"nome": "Praga", "tipo": "habilidade", "subtipo": "tatica", "classe": "monstro", "nivel": 2, "custo": {"M": 3},
+		"texto": "Alcance 4. Envenene um inimigo: ele perde 2 de vida no final deste turno e do próximo.",
+		"alvo": "inimigo", "alcance": {"tipo": "distancia", "alcance_min": 1, "alcance_max": 4},
+		"efeitos": [{"tipo": "condicao", "condicao": "envenenado"}]},
+	"escudo_de_sucata": {"nome": "Escudo de Sucata", "tipo": "habilidade", "subtipo": "defesa", "classe": "monstro", "nivel": 2, "custo": {"M": 2},
+		"texto": "Em resposta a um ataque contra você, reduza o dano dele em 4.",
+		"janelas": ["ataque_declarado"], "efeitos": [{"tipo": "reduzir", "valor": 4}]},
 	"estocada_suja": {"nome": "Golpe Sujo", "tipo": "habilidade", "subtipo": "reacao", "classe": "monstro", "nivel": 2, "custo": {"M": 2},
 		"texto": "Ao atacar com a arma, o ataque causa +1 de dano e, se acertar, deixa o alvo lento.",
 		"janelas": ["ataque_escolhido"], "requisitos": ["ataque_arma"], "efeitos": [{"tipo": "reforcar", "valor": 1, "condicao": "lento"}]},
@@ -78,6 +113,10 @@ const CARTAS := {
 	"muralha_de_ossos": {"nome": "Muralha de Ossos", "tipo": "habilidade", "subtipo": "defesa", "classe": "monstro", "nivel": 3, "custo": {"M": 2},
 		"texto": "Em resposta a um ataque contra você, reduza o dano dele em 4.",
 		"janelas": ["ataque_declarado"], "efeitos": [{"tipo": "reduzir", "valor": 4}]},
+	"reerguer_ossos": {"nome": "Reerguer Ossos", "tipo": "habilidade", "subtipo": "tatica", "classe": "monstro", "nivel": 3, "custo": {"M": 3},
+		"texto": "Alcance 4. Outro aliado recupera 4 de vida. Se já se remontou, pode se remontar mais uma vez.",
+		"alvo": "aliado", "alcance": {"tipo": "distancia", "alcance_min": 1, "alcance_max": 4},
+		"efeitos": [{"tipo": "curar", "valor": 4, "no_alvo": true}, {"tipo": "refazer"}]},
 	# --- Ogro ---
 	"pancada_no_chao": {"nome": "Pancada no Chão", "tipo": "habilidade", "subtipo": "ataque", "classe": "monstro", "nivel": 4, "custo": {"M": 5},
 		"texto": "Ataque um inimigo vizinho com dano base 4 e atordoe-o: ele não faz mais nada neste turno.",
@@ -126,14 +165,22 @@ const CARTAS := {
 ## agilidade soma na disputa de quem começa o turno, no lugar da Destreza.
 ## miasma: quantidade de cartas de energia [comuns, densas].
 const FICHAS := {
-	"lobo": {"nome": "Lobo Corrompido", "nivel": 1, "vida": 7, "movimento": 4, "mao": 3, "agilidade": 1, "arma": "presas",
+	"lobo": {"nome": "Lobo", "nivel": 1, "vida": 7, "movimento": 4, "mao": 3, "agilidade": 1, "arma": "presas",
 		"tracos": ["matilha"], "miasma": [4, 0], "cartas": ["bote", "mordida_dilacerante", "couro_grosso", "uivo"]},
+	"lobo_alfa": {"nome": "Lobo Alfa", "nivel": 1, "vida": 13, "movimento": 4, "mao": 3, "agilidade": 2, "arma": "presas_alfa",
+		"tracos": ["matilha", "lider"], "miasma": [4, 0], "cartas": ["bote", "marcar_presa", "couro_grosso", "uivo"]},
 	"goblin_lanceiro": {"nome": "Goblin Lanceiro", "nivel": 2, "vida": 12, "movimento": 3, "mao": 3, "agilidade": 1, "arma": "lanca_goblin",
 		"tracos": ["covarde"], "miasma": [4, 0], "cartas": ["estocada_suja", "rede", "esquiva_covarde", "mordida_dilacerante"]},
 	"goblin_arqueiro": {"nome": "Goblin Arqueiro", "nivel": 2, "vida": 10, "movimento": 3, "mao": 3, "agilidade": 1, "arma": "arco_goblin",
 		"tracos": ["covarde"], "miasma": [4, 0], "cartas": ["ponta_envenenada", "rede", "esquiva_covarde", "mordida_dilacerante"]},
+	"goblin_xama": {"nome": "Goblin Xamã", "nivel": 2, "vida": 10, "movimento": 3, "mao": 3, "agilidade": 1, "arma": "cajado_osso",
+		"tracos": ["covarde"], "miasma": [4, 1], "cartas": ["remendo_tribal", "tambor_de_guerra", "praga", "esquiva_covarde"]},
+	"goblin_campeao": {"nome": "Goblin Campeão", "nivel": 2, "vida": 17, "movimento": 3, "mao": 3, "agilidade": 1, "arma": "cutelo",
+		"tracos": ["vinganca"], "miasma": [4, 1], "cartas": ["bote", "estocada_suja", "escudo_de_sucata", "mordida_dilacerante"]},
 	"esqueleto": {"nome": "Esqueleto", "nivel": 3, "vida": 13, "movimento": 3, "mao": 3, "agilidade": 0, "arma": "lamina_ossea",
 		"tracos": ["ossos", "remontar"], "miasma": [3, 2], "cartas": ["contragolpe_morto", "mao_da_cova", "toque_sepulcral", "muralha_de_ossos"]},
+	"necromante": {"nome": "Necromante", "nivel": 3, "vida": 14, "movimento": 3, "mao": 3, "agilidade": 0, "arma": "cajado_osso",
+		"tracos": ["ossos"], "miasma": [3, 2], "cartas": ["reerguer_ossos", "mao_da_cova", "praga", "muralha_de_ossos"]},
 	"ogro": {"nome": "Ogro", "nivel": 4, "vida": 37, "movimento": 3, "mao": 4, "agilidade": 0, "arma": "clava",
 		"tracos": ["brutamontes"], "miasma": [5, 2], "cartas": ["pancada_no_chao", "arremessar_pedra", "sede_de_sangue", "carne_que_fecha", "passada_pesada", "couro_grosso"]},
 	"dragao": {"nome": "Dragão Jovem", "nivel": 5, "vida": 44, "movimento": 3, "mao": 4, "agilidade": 2, "arma": "garras_dragao",
@@ -142,15 +189,15 @@ const FICHAS := {
 
 ## Grupos enfrentados juntos. "nivel" é o recomendado para o herói.
 const ENCONTROS := {
-	"lobos": {"nome": "Matilha Faminta", "nivel": 1, "mapa": "clareira", "monstros": ["lobo", "lobo", "lobo"],
+	"lobos": {"nome": "Matilha Faminta", "nivel": 1, "monstros": ["lobo", "lobo", "lobo"],
 		"texto": "Três lobos rápidos e frágeis. Lado a lado, mordem mais forte: não se deixe cercar."},
-	"goblins": {"nome": "Emboscada Goblin", "nivel": 2, "mapa": "clareira", "monstros": ["goblin_lanceiro", "goblin_lanceiro", "goblin_arqueiro"],
+	"goblins": {"nome": "Emboscada Goblin", "nivel": 2, "monstros": ["goblin_lanceiro", "goblin_lanceiro", "goblin_arqueiro"],
 		"texto": "Dois prendem, o outro envenena de longe. Recuam depois de cada acerto."},
-	"esqueletos": {"nome": "Cripta Aberta", "nivel": 3, "mapa": "ruinas", "monstros": ["esqueleto", "esqueleto"],
+	"esqueletos": {"nome": "Cripta Aberta", "nivel": 3, "monstros": ["esqueleto", "esqueleto"],
 		"texto": "Lâminas arranham osso, magia não. Cada um precisa ser derrubado duas vezes."},
-	"ogro": {"nome": "Ponte do Ogro", "nivel": 4, "mapa": "ruinas", "monstros": ["ogro"],
+	"ogro": {"nome": "Ponte do Ogro", "nivel": 4, "monstros": ["ogro"],
 		"texto": "Lento e brutal. Cada golpe da clava joga você uma casa para trás."},
-	"dragao": {"nome": "Covil do Dragão", "nivel": 5, "mapa": "covil", "monstros": ["dragao"],
+	"dragao": {"nome": "Covil do Dragão", "nivel": 5, "monstros": ["dragao"],
 		"texto": "Chefe. Queima em linha reta, voa sobre obstáculos e fica furioso com metade da vida."},
 }
 
@@ -165,10 +212,34 @@ static func baralho(id: String) -> Array:
 	return cartas + ficha.cartas
 
 
-static func config(id: String, nome := "") -> Dictionary:
+## "lobo:elite" -> "lobo".
+static func base(ref: String) -> String:
+	return ref.get_slice(":", 0)
+
+
+## "lobo:elite" -> "elite". Sem versão, "".
+static func variante(ref: String) -> String:
+	return ref.get_slice(":", 1) if ":" in ref else ""
+
+
+static func nome(ref: String) -> String:
+	var comum: String = FICHAS[base(ref)].nome
+	return comum if variante(ref) == "" else VARIANTES[variante(ref)].nome % comum
+
+
+static func tracos(ref: String) -> Array:
+	return FICHAS[base(ref)].tracos + ([] if variante(ref) == "" else [variante(ref)])
+
+
+static func vida(ref: String) -> int:
+	return ceili(FICHAS[base(ref)].vida * (1.0 if variante(ref) == "" else VARIANTES[variante(ref)].vida))
+
+
+static func config(ref: String, apelido := "") -> Dictionary:
+	var id := base(ref)
 	var ficha: Dictionary = FICHAS[id]
-	return {"nome": ficha.nome if nome == "" else nome, "classe": "monstro", "monstro": id, "nivel": ficha.nivel,
-		"arma": ficha.arma, "armadura": "", "escudo": "", "baralho": baralho(id), "time": 1, "ia": true}
+	return {"nome": nome(ref) if apelido == "" else apelido, "classe": "monstro", "monstro": id, "variante": variante(ref), "nivel": ficha.nivel,
+		"vida": vida(ref), "vida_max": vida(ref), "arma": ficha.arma, "armadura": "", "escudo": "", "baralho": baralho(id), "time": 1, "ia": true}
 
 
 ## Configurações de um encontro pronto.
@@ -176,21 +247,12 @@ static func configs(encontro: String) -> Array:
 	return configs_de(ENCONTROS[encontro].monstros)
 
 
-## Mapa do encontro pronto de mesmo nível que o monstro mais forte do grupo.
-static func mapa_de(ids: Array) -> String:
-	var nivel: int = ids.map(func(id: String) -> int: return FICHAS[id].nivel).max()
-	for id: String in ENCONTROS:
-		if ENCONTROS[id].nivel == nivel:
-			return ENCONTROS[id].mapa
-	return "clareira"
-
-
 ## Configurações de um grupo qualquer. Monstros iguais são numerados.
 static func configs_de(ids: Array) -> Array:
 	var lista: Array = []
 	for i in ids.size():
-		var nome: String = FICHAS[ids[i]].nome
+		var apelido := nome(ids[i])
 		if ids.count(ids[i]) > 1:
-			nome += " %d" % (ids.slice(0, i).count(ids[i]) + 1)
-		lista.append(config(ids[i], nome))
+			apelido += " %d" % (ids.slice(0, i).count(ids[i]) + 1)
+		lista.append(config(ids[i], apelido))
 	return lista

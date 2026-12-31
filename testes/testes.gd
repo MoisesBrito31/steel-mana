@@ -256,7 +256,7 @@ func teste_campanha_derrota_chefe_e_ladroes() -> void:
 	c.expedicao.andar = c.expedicao.andares.size() - 1
 	igual(c.revelar(0).tipo, "chefe", "o chefe guarda o último andar")
 	var configs := c.configs_combate()
-	igual([configs[3].nome, configs[3].vida], ["Lobo Alfa", 18], "o chefe é mais resistente")
+	igual([configs[3].nome, configs[3].vida], ["Alfa Ancião", 16], "o chefe é mais resistente")
 	var antes := c.ouro
 	r = c.resolver_combate(true, [30, 30, 30], [0, 0, 0])
 	ok(c.calabouco(alvo).is_empty() and c.selados == 1, "vencer o chefe sela o calabouço")
@@ -597,6 +597,114 @@ func teste_golpe_oportuno() -> void:
 	ok(not c.em_janela(), "não pode esquivar")
 	igual(c.personagens[0].vida, 26, "golpe acerta")
 	igual(c.prioridade, 1, "mover passa prioridade")
+
+
+## Um só personagem de cada lado, nas linhas dadas. O personagem 0 fica em "origem" com 3 de movimento.
+func cena_terreno(linhas: Array, origem: Vector2i, inimigo := Vector2i(8, 8)) -> Combate:
+	var c := cena({"arma": "arco_curto"}, {"arma": "arco_curto"})
+	c.mapa = Mapa.new()
+	c.mapa.tamanho = Vector2i(9, 9)
+	for y in linhas.size():
+		for x in str(linhas[y]).length():
+			var letra := str(linhas[y])[x]
+			if letra == "#":
+				c.mapa.obstaculos[Vector2i(x, y)] = true
+			elif MapasDB.LETRAS.has(letra):
+				c.mapa.terrenos[Vector2i(x, y)] = MapasDB.LETRAS[letra]
+	c.personagens[0].pos = origem
+	c.personagens[1].pos = inimigo
+	return c
+
+
+func teste_terreno_agua() -> void:
+	var c := cena_terreno([".~~..", "#####"], Vector2i(0, 0))
+	igual(c.casas_movimento(c.personagens[0]), {Vector2i(1, 0): 2}, "com 3, só cabe uma casa de água")
+	c = cena_terreno([".~...", "#####"], Vector2i(0, 0))
+	igual(c.casas_movimento(c.personagens[0]), {Vector2i(1, 0): 2, Vector2i(2, 0): 3}, "sair da água custa o normal")
+	igual(c.executar({"acao": "mover", "p": 0, "casa": Vector2i(2, 0)}), "", "atravessa")
+	igual([c.personagens[0].pos, c.personagens[0].mov_gasto], [Vector2i(2, 0), 3], "gastou 2 + 1")
+	# Com um desvio seco do mesmo tamanho ou mais barato, desvia.
+	c = cena_terreno([".~.", "..."], Vector2i(0, 0))
+	c._temp(c.personagens[0], "movimento", 1)
+	igual(c.casas_movimento(c.personagens[0])[Vector2i(2, 0)], 3, "por dentro, 3")
+	c.personagens[0].mov_gasto = 2
+	ok(not c.casas_movimento(c.personagens[0]).has(Vector2i(2, 0)), "sem movimento para atravessar")
+
+
+func teste_terreno_trilha() -> void:
+	var c := cena_terreno(["=======", "#######"], Vector2i(0, 0))
+	var p := c.personagens[0]
+	igual([c.movimento(p), c.casas_movimento(p).size()], [4, 4], "começar nela dá +1")
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(1, 0)})
+	igual([p.trilha, c.movimento(p), c.casas_movimento(p).size()], [true, 3, 4], "o bônus fica para o resto do turno")
+	c.prioridade = 0
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(4, 0)})
+	igual([p.pos, c.movimento(p)], [Vector2i(4, 0), 0], "e não se repete")
+	p.novo_turno(2)
+	ok(not p.trilha, "volta no turno seguinte")
+	c = cena_terreno(["..==...", "#######"], Vector2i(0, 0))
+	p = c.personagens[0]
+	igual([c.movimento(p), c.casas_movimento(p).keys().max()], [3, Vector2i(4, 0)], "passar por ela também dá +1")
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(4, 0)})
+	igual([p.pos, c.movimento(p)], [Vector2i(4, 0), 0], "4 casas com 3 de movimento")
+	p.novo_turno(1)
+	p.pos = Vector2i(2, 0)
+	p.condicoes["enraizado"] = 1
+	igual([c.movimento(p), c.casas_movimento(p)], [0, {}], "não solta quem está preso")
+
+
+func teste_terreno_pantano() -> void:
+	var c := cena_terreno(["%%%...", "######"], Vector2i(0, 0))
+	var p := c.personagens[0]
+	igual([c.movimento(p), c.casas_movimento(p)], [2, {Vector2i(1, 0): 2, Vector2i(2, 0): 3}], "cobra 1 na saída, não em cada casa")
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(1, 0)})
+	c.prioridade = 0
+	igual([p.mov_gasto, c.motivo_mover(p)], [2, "Sem movimento disponível."], "recomeçar a andar cobra de novo")
+	c = cena_terreno([".%..", "####"], Vector2i(0, 0))
+	igual(c.casas_movimento(c.personagens[0]).size(), 3, "passar por ele não custa a mais")
+	c = cena_terreno(["%...", "####"], Vector2i(0, 0))
+	c.personagens[0].movimento_base = 1
+	igual(c.casas_movimento(c.personagens[0]), {Vector2i(1, 0): 1}, "quem só tem 1 consegue sair")
+
+
+func teste_campos_sorteados() -> void:
+	for id: String in MapasDB.ESTILOS:
+		var vistos := {}
+		var tipos := {}
+		for semente in 60:
+			var m := Mapa.gerar(id, semente)
+			vistos[str(m.obstaculos.keys()) + str(m.terrenos)] = true
+			for casa: Vector2i in m.terrenos:
+				tipos[m.terrenos[casa]] = true
+				ok(m.livre(casa), id + ": nada cobre o terreno")
+			ok(m._serve(), id + ": todos se alcançam a pé seco")
+			ok(m.entradas[0].size() >= Balanceamento.TIME_MAXIMO and m.entradas[1].size() >= Balanceamento.MONSTROS_MAXIMO, id + ": entradas")
+			if id == "rio":
+				ok(not m.pontes.is_empty(), "rio: há uma ponte")
+		ok(vistos.size() > 55 and tipos.size() == (2 if id == "rio" and not tipos.has("pantano") else 3), "%s: campos variados (%d, %s)" % [id, vistos.size(), tipos.keys()])
+	igual(Mapa.gerar("rio", 7).terrenos, Mapa.gerar("rio", 7).terrenos, "a mesma semente repete o campo")
+	for tipo: String in CampanhaDB.CALABOUCOS:
+		ok(CampanhaDB.CALABOUCOS[tipo].campos.all(func(x: String) -> bool: return MapasDB.ESTILOS.has(x)), tipo + ": estilos existem")
+
+
+func teste_terreno_caminhos() -> void:
+	# A IA mede o caminho de verdade: contorna o muro em vez de contar a linha reta.
+	var c := cena_terreno([".#.", ".#.", "..."], Vector2i(0, 0))
+	igual([c.mapa.custos_ate(Vector2i(2, 0))[Vector2i(0, 0)], Mapa.distancia(Vector2i(0, 0), Vector2i(2, 0))], [6, 2], "contorno")
+	c = cena_terreno([".~."], Vector2i(0, 0))
+	igual(c.mapa.custos_ate(Vector2i(2, 0))[Vector2i(0, 0)], 3, "a água pesa na conta")
+	# Interrompido no meio do caminho, continua pagando o terreno.
+	c = cena_terreno(["..~......"], Vector2i(0, 0), Vector2i(0, 1))
+	c.personagens[1].arma = "espada"
+	c.personagens[0].movimento_base = 4
+	dar(c, 1, ["golpe_oportuno"])
+	c.executar({"acao": "mover", "p": 0, "casa": Vector2i(3, 0)})
+	resolver(c)
+	igual([c.personagens[0].pos, c.personagens[0].mov_gasto], [Vector2i(3, 0), 4], "1 + 2 + 1")
+	# Empurrão e recuo não cobram terreno.
+	c = cena_terreno(["...~~"], Vector2i(1, 0), Vector2i(2, 0))
+	c._empurrar(Vector2i(1, 0), c.personagens[1], 2)
+	igual([c.personagens[1].pos, c.personagens[1].mov_gasto], [Vector2i(4, 0), 0], "empurrado pela água")
 
 
 func teste_golpe_oportuno_ao_atravessar() -> void:
@@ -1454,20 +1562,17 @@ func teste_monstros_dados() -> void:
 		ok(ficha.tracos.all(func(t: String) -> bool: return MonstrosDB.TRACOS.has(t)), id + ": traços existem")
 	for id: String in MonstrosDB.ENCONTROS:
 		var grupo: Dictionary = MonstrosDB.ENCONTROS[id]
-		var m := Mapa.carregar(grupo.mapa)
-		ok(m.entradas[1].size() >= Balanceamento.MONSTROS_MAXIMO and m.entradas[0].size() >= Balanceamento.TIME_MAXIMO, id + ": entradas no mapa")
 		var c := Combate.new()
-		c.iniciar([PersonagensDB.MODELOS.soldado_1.merged({"time": 0})] + MonstrosDB.configs(id), grupo.mapa, 3)
+		c.iniciar([PersonagensDB.MODELOS.soldado_1.merged({"time": 0})] + MonstrosDB.configs(id), "clareira", 3)
 		igual(c.personagens.size(), grupo.monstros.size() + 1, id + ": todos em campo")
-		igual(MonstrosDB.mapa_de(grupo.monstros), grupo.mapa, id + ": mapa pelo monstro mais forte")
 		igual(c.personagens[1].mao.size(), c.personagens[1].tamanho_mao, id + ": mão própria")
 
 
 func teste_monstros_grupo_livre() -> void:
 	var ids := ["lobo", "lobo", "ogro", "dragao"]
 	var c := Combate.new()
-	c.iniciar([PersonagensDB.MODELOS.soldado_5.merged({"time": 0})] + MonstrosDB.configs_de(ids), MonstrosDB.mapa_de(ids), 3)
-	igual(c.personagens.slice(1).map(func(p: Personagem) -> String: return p.nome), ["Lobo Corrompido 1", "Lobo Corrompido 2", "Ogro", "Dragão Jovem"], "grupo misto numerado")
+	c.iniciar([PersonagensDB.MODELOS.soldado_5.merged({"time": 0})] + MonstrosDB.configs_de(ids), "covil", 3)
+	igual(c.personagens.slice(1).map(func(p: Personagem) -> String: return p.nome), ["Lobo 1", "Lobo 2", "Ogro", "Dragão Jovem"], "grupo misto numerado")
 	var casas := {}
 	for p in c.personagens:
 		casas[p.pos] = true
@@ -1475,7 +1580,7 @@ func teste_monstros_grupo_livre() -> void:
 
 
 func teste_time_de_personagens() -> void:
-	for id: String in MapasDB.MAPAS:
+	for id: String in MapasDB.MAPAS.keys() + MapasDB.ESTILOS.keys():
 		var configs: Array = []
 		for time in 2:
 			for i in Balanceamento.TIME_MAXIMO:
@@ -1553,6 +1658,103 @@ func teste_monstros_tracos() -> void:
 		igual(c.executar({"acao": "atacar", "p": 1, "modo": 0, "x": 0, "casa": Vector2i(4, 5)}), "", "fúria: ataque %d" % (i + 1))
 		resolver(c)
 	igual(c.personagens[0].vida, 30 - 14, "fúria: 5 + 2, duas vezes")
+
+
+func teste_monstros_variantes() -> void:
+	igual([MonstrosDB.nome("lobo"), MonstrosDB.nome("lobo:elite"), MonstrosDB.nome("ogro:corrompido")], ["Lobo", "Lobo de Elite", "Ogro Corrompido"], "nome da versão")
+	for id: String in MonstrosDB.FICHAS:
+		for versao: String in MonstrosDB.VARIANTES:
+			var p := Personagem.criar(MonstrosDB.config(id + ":" + versao))
+			ok(p.traco(versao) and p.vida == p.vida_max and p.vida == MonstrosDB.vida(id + ":" + versao), "%s %s" % [id, versao])
+		ok(MonstrosDB.vida(id + ":elite") > MonstrosDB.vida(id), id + ": o elite tem mais vida")
+	var morder := {"acao": "atacar", "p": 1, "modo": 0, "x": 0, "casa": Vector2i(4, 5)}
+	var c := cena_monstros(["lobo:elite"], [Vector2i(5, 5)])
+	c.executar(morder)
+	resolver(c)
+	igual(c.personagens[0].vida, 26, "elite: 3 + 1")
+	c = cena_monstros(["lobo", "lobo_alfa"], [Vector2i(5, 5), Vector2i(9, 9)])
+	c.executar(morder)
+	resolver(c)
+	igual(c.personagens[0].vida, 26, "o líder fortalece os outros mesmo de longe")
+	c = cena_monstros(["lobo", "lobo_alfa"], [Vector2i(5, 5), Vector2i(9, 9)])
+	c._ferir(c.personagens[2], 99)
+	c.executar(morder)
+	resolver(c)
+	igual(c.personagens[0].vida, 27, "sem o líder, o bônus acaba")
+	c = cena_monstros(["goblin_campeao", "lobo"], [Vector2i(5, 5), Vector2i(9, 9)])
+	c._ferir(c.personagens[2], 99)
+	igual(c.clonar(1, 1).personagens[1].vinganca, 1, "a cópia da IA conhece a vingança")
+	c.executar(morder)
+	resolver(c)
+	igual(c.personagens[0].vida, 25, "vingança: 4 + 1")
+	# A explosão pega todos os vizinhos e pode acender outra.
+	c = cena_monstros(["lobo:corrompido", "lobo:corrompido", "ogro"], [Vector2i(5, 5), Vector2i(6, 6), Vector2i(7, 7)])
+	c.personagens[2].vida = 3
+	c._ferir(c.personagens[1], 99)
+	igual(c.personagens.map(func(p: Personagem) -> int: return p.vida), [27, 0, 0, 34], "explosões em cadeia")
+	ok(not c.acabou, "ainda resta o ogro")
+	c = cena_monstros(["lobo:corrompido"], [Vector2i(5, 5)])
+	c.personagens[0].vida = 2
+	c._ferir(c.personagens[1], 99)
+	igual([c.acabou, c.vencedor], [true, Combate.EMPATE], "se a explosão leva o último herói, é empate")
+
+
+func teste_monstros_apoio() -> void:
+	var c := cena_monstros(["goblin_xama", "lobo"], [Vector2i(7, 5), Vector2i(7, 7)])
+	c.personagens[2].vida = 1
+	dar(c, 1, ["remendo_tribal"])
+	ok(carta(c, 1, "remendo_tribal", {"casa": Vector2i(4, 5)}) != "", "não cura o inimigo")
+	igual(carta(c, 1, "remendo_tribal", {"casa": Vector2i(7, 7)}), "", "cura o aliado")
+	resolver(c)
+	igual([c.personagens[2].vida, c.personagens[1].vida], [6, 10], "só o aliado recebe")
+	c = cena_monstros(["lobo_alfa"], [Vector2i(5, 5)])
+	dar(c, 1, ["marcar_presa"])
+	carta(c, 1, "marcar_presa", {"casa": Vector2i(4, 5)})
+	resolver(c)
+	c.prioridade = 1
+	c.executar({"acao": "atacar", "p": 1, "modo": 0, "x": 0, "casa": Vector2i(4, 5)})
+	resolver(c)
+	igual(c.personagens[0].vida, 24, "a presa marcada sofre +2")
+	c = cena_monstros(["necromante", "esqueleto"], [Vector2i(7, 5), Vector2i(7, 7)])
+	c._ferir(c.personagens[2], 99)
+	dar(c, 1, ["reerguer_ossos"])
+	carta(c, 1, "reerguer_ossos", {"casa": Vector2i(7, 7)})
+	resolver(c)
+	igual([c.personagens[2].vida, c.personagens[2].remontou], [9, false], "5 da remontagem + 4")
+	c._ferir(c.personagens[2], 99)
+	igual(c.personagens[2].vida, 5, "e se remonta outra vez")
+
+
+func teste_campanha_andares_e_variantes() -> void:
+	for tipo: String in CampanhaDB.CALABOUCOS:
+		var ficha: Dictionary = CampanhaDB.CALABOUCOS[tipo]
+		igual(ficha.grupos.size(), ficha.andares - 1, tipo + ": encontros para cada andar")
+		for andar: Array in ficha.grupos:
+			ok(andar.size() >= 2, tipo + ": há o que variar em cada andar")
+			for grupo: Array in andar:
+				ok(grupo.size() <= Balanceamento.MONSTROS_MAXIMO and grupo.all(func(id: String) -> bool: return MonstrosDB.FICHAS.has(id)), "%s: grupo válido %s" % [tipo, grupo])
+	var c := _expedicao(5)
+	var ficha: Dictionary = CampanhaDB.CALABOUCOS.toca
+	var versoes := [0, 0]
+	for andar in 2:
+		c.expedicao.andar = andar * 2
+		var antes: Array = []
+		for i in 200:
+			var grupo := c._sortear_grupo(ficha)
+			var ids := grupo.map(func(m: Dictionary) -> String: return m.id)
+			if ids == antes:
+				ok(false, "o mesmo grupo duas vezes seguidas")
+			antes = ids
+			versoes[andar] += grupo.filter(func(m: Dictionary) -> bool: return m.has("variante")).size()
+	ok(versoes[0] > 10 and versoes[1] > versoes[0] * 2, "mais versões no fundo: %s" % [versoes])
+	c.expedicao.mochila = {}
+	c.expedicao.combate = {"tipo": "encontro", "inimigos": [{"id": "lobo", "variante": "elite"}], "mapa": "clareira"}
+	igual([c.configs_combate()[3].nome, c.configs_combate()[3].vida], ["Lobo de Elite", 11], "o elite entra no combate")
+	igual(c.resolver_combate(true, [30, 30, 30], [0, 0, 0]).itens, {"pele_lobo": 2, "presa_corrompida": 1}, "elite: comum em dobro e o raro com certeza")
+	c.expedicao.combate = {"tipo": "encontro", "inimigos": [{"id": "lobo", "variante": "corrompido"}], "mapa": "clareira"}
+	ok(c.resolver_combate(true, [30, 30, 30], [0, 0, 0]).itens.has("essencia_miasma"), "corrompido: deixa a essência")
+	for id: String in CampanhaDB.ITENS:
+		ok(ResourceLoader.exists("res://arte/campanha/%s.svg" % id), "arte do item " + id)
 
 
 func teste_monstros_cartas() -> void:
@@ -1822,8 +2024,10 @@ func partidas_aleatorias(lote: int) -> void:
 		# O lote 4 enfrenta os monstros. Metade deles leva todas as cartas de monstro.
 		if lote == 4:
 			var encontro: String = encontros[n % encontros.size()]
-			configs = [a] + MonstrosDB.configs(encontro)
-			mapa = MonstrosDB.ENCONTROS[encontro].mapa
+			configs = [a] + MonstrosDB.configs_de(MonstrosDB.ENCONTROS[encontro].monstros.map(func(m: String) -> String: return m + ["", ":elite", ":corrompido"][n % 3]))
+			if n % 4 == 1:
+				configs = [a] + MonstrosDB.configs_de([["lobo_alfa", "lobo:corrompido"], ["goblin_campeao", "goblin_xama:corrompido"], ["necromante", "esqueleto:corrompido"]][n % 3])
+			mapa = MapasDB.ESTILOS.keys()[n % MapasDB.ESTILOS.size()]
 			if n % 2 == 0:
 				for i in range(1, configs.size()):
 					configs[i].baralho += MonstrosDB.CARTAS.keys()
@@ -1831,7 +2035,7 @@ func partidas_aleatorias(lote: int) -> void:
 		if lote == 5:
 			var azuis := range(2 + n / 2 % 2).map(func(i: int) -> Dictionary: return PersonagensDB.MODELOS[PersonagensDB.id_modelo(modelos[(n + i * 4) % modelos.size()], 1 + n % 5)].duplicate(true).merged({"time": 0}))
 			configs = azuis + (azuis.map(func(x: Dictionary) -> Dictionary: return x.merged({"time": 1}, true)) if n % 2 == 0 else MonstrosDB.configs(encontros[n % encontros.size()]))
-			mapa = "arena" if n % 2 == 0 else MonstrosDB.ENCONTROS[encontros[n % encontros.size()]].mapa
+			mapa = MapasDB.ESTILOS.keys()[n % MapasDB.ESTILOS.size()]
 		var c := Combate.new()
 		c.iniciar(configs, mapa, n)
 		var sorteio := RandomNumberGenerator.new()

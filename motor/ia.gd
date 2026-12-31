@@ -190,7 +190,8 @@ func _posicao(c: Combate, p: Personagem) -> float:
 	var perto := 99
 	var v := 0.0
 	for inimigo in c.do_time(1 - time):
-		perto = mini(perto, Mapa.distancia(p.pos, inimigo.pos))
+		# Quem precisa chegar perto conta o caminho de verdade, para não encalhar atrás de pedras e lagos.
+		perto = mini(perto, Mapa.distancia(p.pos, inimigo.pos) if de_longe else c.mapa.custos_ate(inimigo.pos).get(p.pos, 98))
 		if de_longe and inimigo.dados_arma().get("tipo", "") == "corpo":
 			v -= _perigo(c, p, inimigo)
 	if perto < 99:
@@ -201,6 +202,9 @@ func _posicao(c: Combate, p: Personagem) -> float:
 	var ha_corpo := c.do_time(1 - time).any(func(i: Personagem) -> bool: return i.dados_arma().get("tipo", "") == "corpo")
 	if de_longe and ha_corpo and "repulsao" in p.mao and c.pode_pagar(p, c.custo_carta(p, "repulsao")):
 		v += 3.0
+	# Do pântano se sai mais devagar.
+	if c.mapa.terreno(p.pos) == "pantano":
+		v -= 0.3
 	if de_longe:
 		# Bordas e cantos deixam menos rotas de fuga.
 		for eixo in 2:
@@ -241,12 +245,12 @@ func _perigo(c: Combate, p: Personagem, inimigo: Personagem) -> float:
 	var disponivel := inimigo.movimento_disponivel(c.turno)
 	var proximo := 0 if inimigo.com_condicao("enraizado", c.turno + 1) else inimigo.movimento_maximo(c.turno + 1)
 	var custos := c.casas_movimento(inimigo, maxi(disponivel, proximo))
-	custos[inimigo.pos] = 0
+	var ao_alcance := c.mapa.casas_no_alcance(p.pos, inimigo.dados_arma().alcance)
 	var menor := 99
-	for casa in c.mapa.casas_no_alcance(p.pos, inimigo.dados_arma().alcance):
+	for casa in ao_alcance:
 		menor = mini(menor, custos.get(casa, 99))
 	var perigo := 0.0
-	if menor == 0:
+	if inimigo.pos in ao_alcance:
 		perigo = 7.0
 	elif menor <= disponivel:
 		perigo = 5.0 + 0.3 * (disponivel - menor)

@@ -27,7 +27,7 @@ var candidatos: Array = []
 var deposito := {}
 ## {id, tipo, nome, lugar}
 var calaboucos: Array = []
-## {} na cidade. Senão {calabouco, tipo, nome, lugar, grupo, mochila, fase, passou, andar, andares, combate}
+## {} na cidade. Senão {calabouco, tipo, nome, lugar, grupo, mochila, fase, passou, andar, andares, combate, ultimo}
 ## fase: "ida", "dentro" ou "volta". combate: {} ou {tipo, inimigos, mapa, sala}.
 ## passou: os ladrões desta viagem já foram vencidos.
 var expedicao := {}
@@ -689,7 +689,7 @@ func _sortear_ladroes(chance: float) -> void:
 	var inimigos: Array = []
 	for i in bando.quantos:
 		inimigos.append(CampanhaDB.LADROES[(i + rng.randi_range(0, 2)) % CampanhaDB.LADROES.size()])
-	expedicao.combate = {"tipo": "ladroes", "inimigos": inimigos, "nivel": bando.nivel, "mapa": "clareira"}
+	expedicao.combate = {"tipo": "ladroes", "inimigos": inimigos, "nivel": bando.nivel, "mapa": _sortear_campo(CampanhaDB.CAMPOS_ESTRADA)}
 
 
 ## Nível médio de quem está de pé, arredondado para baixo.
@@ -780,11 +780,35 @@ func revelar(i: int) -> Dictionary:
 				h.fadigas -= tiradas
 				r.curas[h.nome] = [h.vida - antes, tiradas]
 		"encontro":
-			var grupo: Array = ficha.grupos[rng.randi_range(0, ficha.grupos.size() - 1)]
-			expedicao.combate = {"tipo": "encontro", "inimigos": grupo.map(func(id: String) -> Dictionary: return {"id": id}), "mapa": ficha.mapa, "sala": i}
+			expedicao.combate = {"tipo": "encontro", "inimigos": _sortear_grupo(ficha), "mapa": _sortear_campo(ficha.campos), "sala": i}
 		"chefe":
-			expedicao.combate = {"tipo": "chefe", "inimigos": ficha.chefe.duplicate(true), "mapa": ficha.mapa, "sala": i}
+			expedicao.combate = {"tipo": "chefe", "inimigos": ficha.chefe.duplicate(true), "mapa": ficha.campos[0], "sala": i}
 	return r
+
+
+func _sortear_campo(campos: Array) -> String:
+	return campos[rng.randi_range(0, campos.size() - 1)]
+
+
+## Os monstros de um encontro, pelo andar. Nunca o mesmo grupo duas vezes seguidas.
+func _sortear_grupo(ficha: Dictionary) -> Array:
+	var opcoes: Array = ficha.grupos[mini(expedicao.andar, ficha.grupos.size() - 1)]
+	var novas := opcoes.filter(func(g: Array) -> bool: return g != expedicao.get("ultimo", []))
+	if not novas.is_empty():
+		opcoes = novas
+	var grupo: Array = opcoes[rng.randi_range(0, opcoes.size() - 1)]
+	expedicao.ultimo = grupo.duplicate()
+	var inimigos := grupo.map(func(id: String) -> Dictionary: return {"id": id})
+	var fundo := float(expedicao.andar) / maxi(1, ficha.grupos.size() - 1)
+	if rng.randf() < lerpf(CampanhaDB.CHANCE_VARIANTE[0], CampanhaDB.CHANCE_VARIANTE[1], minf(1.0, fundo)):
+		var versoes := MonstrosDB.VARIANTES.keys()
+		inimigos[rng.randi_range(0, inimigos.size() - 1)].variante = versoes[rng.randi_range(0, versoes.size() - 1)]
+	return inimigos
+
+
+## Monstro do encontro no formato de MonstrosDB: "lobo" ou "lobo:elite".
+static func referencia(m: Dictionary) -> String:
+	return m.id + (":" + m.variante if m.get("variante", "") != "" else "")
 
 
 func _guardar(itens: Dictionary) -> void:
@@ -810,13 +834,13 @@ func configs_combate() -> Array:
 				"vida_max": vida, "time": 1, "ia": true}, true)
 			configs.append(c)
 		return configs
-	var monstros := MonstrosDB.configs_de(combate.inimigos.map(func(m: Dictionary) -> String: return m.id))
+	var monstros := MonstrosDB.configs_de(combate.inimigos.map(referencia))
 	for i in monstros.size():
 		var extra: Dictionary = combate.inimigos[i]
 		if extra.has("nome"):
 			monstros[i].nome = extra.nome
 		if extra.has("vida"):
-			monstros[i].merge({"vida": extra.vida, "vida_max": extra.vida})
+			monstros[i].merge({"vida": extra.vida, "vida_max": extra.vida}, true)
 	return configs + monstros
 
 
@@ -847,8 +871,11 @@ func resolver_combate(venceu: bool, vidas: Array, fadigas: Array) -> Dictionary:
 	else:
 		for m: Dictionary in combate.inimigos:
 			var espolio: Array = CampanhaDB.ESPOLIOS[m.id]
-			somar(r.itens, espolio[0], 1)
-			if m.has("nome") or rng.randf() < CampanhaDB.CHANCE_RARO:
+			var variante: String = m.get("variante", "")
+			somar(r.itens, espolio[0], 2 if variante == "elite" else 1)
+			if variante == "corrompido":
+				somar(r.itens, CampanhaDB.ESPOLIO_CORROMPIDO, 1)
+			if m.has("nome") or variante == "elite" or rng.randf() < CampanhaDB.CHANCE_RARO:
 				somar(r.itens, espolio[1], 1)
 	if combate.tipo == "chefe":
 		var c := calabouco(expedicao.calabouco)

@@ -48,11 +48,16 @@ const PRECOS := {
 ## Só servem para vender, por enquanto. Os de monstro serão ingredientes de forja.
 const ITENS := {
 	"pele_lobo": {"nome": "Pele de Lobo", "valor": 7, "origem": "monstro"},
-	"presa_corrompida": {"nome": "Presa Corrompida", "valor": 20, "origem": "monstro"},
+	"presa_corrompida": {"nome": "Presa Afiada", "valor": 20, "origem": "monstro"},
+	"presa_alfa": {"nome": "Presa do Alfa", "valor": 45, "origem": "monstro"},
+	"essencia_miasma": {"nome": "Essência de Miasma", "valor": 25, "origem": "monstro"},
 	"tendao_goblin": {"nome": "Tendão de Goblin", "valor": 11, "origem": "monstro"},
 	"frasco_veneno": {"nome": "Frasco de Veneno", "valor": 30, "origem": "monstro"},
+	"totem_goblin": {"nome": "Totem Goblin", "valor": 45, "origem": "monstro"},
+	"insignia_campeao": {"nome": "Insígnia do Campeão", "valor": 60, "origem": "monstro"},
 	"osso_runico": {"nome": "Osso Rúnico", "valor": 20, "origem": "monstro"},
 	"po_de_cripta": {"nome": "Pó de Cripta", "valor": 50, "origem": "monstro"},
+	"cranio_entalhado": {"nome": "Crânio Entalhado", "valor": 100, "origem": "monstro"},
 	"ferro_bruto": {"nome": "Ferro Bruto", "valor": 55, "origem": "monstro"},
 	"dente_ogro": {"nome": "Dente de Ogro", "valor": 120, "origem": "monstro"},
 	"escama_dragao": {"nome": "Escama de Dragão", "valor": 180, "origem": "monstro"},
@@ -66,13 +71,22 @@ const ITENS := {
 ## O que cada monstro deixa: o comum sempre, o raro às vezes.
 const ESPOLIOS := {
 	"lobo": ["pele_lobo", "presa_corrompida"],
+	"lobo_alfa": ["presa_corrompida", "presa_alfa"],
 	"goblin_lanceiro": ["tendao_goblin", "frasco_veneno"],
 	"goblin_arqueiro": ["tendao_goblin", "frasco_veneno"],
+	"goblin_xama": ["tendao_goblin", "totem_goblin"],
+	"goblin_campeao": ["tendao_goblin", "insignia_campeao"],
 	"esqueleto": ["osso_runico", "po_de_cripta"],
+	"necromante": ["osso_runico", "cranio_entalhado"],
 	"ogro": ["ferro_bruto", "dente_ogro"],
 	"dragao": ["escama_dragao", "coracao_dragao"],
 }
 const CHANCE_RARO := 0.3
+## Todo corrompido deixa também uma destas. O elite deixa o comum em dobro e o raro com certeza.
+const ESPOLIO_CORROMPIDO := "essencia_miasma"
+
+## Chance de um dos monstros do encontro ser elite ou corrompido: no primeiro andar e no último antes do chefe.
+const CHANCE_VARIANTE := [0.15, 0.4]
 
 ## Tipos de sala e o peso de cada um no sorteio.
 const SALAS := {"encontro": 5, "tesouro": 3, "descanso": 2}
@@ -86,30 +100,52 @@ const DESCANSO_FADIGA := 1
 ## Quantos tesouros há na sala, no mínimo e no máximo.
 const TESOUROS := [1, 2]
 
-## Um por nível. "grupos" aparecem nos encontros; "chefe" guarda o último andar.
+## Um por nível. "campos" são os estilos sorteados nos encontros, e o chefe luta no primeiro. "grupos" traz os encontros de cada andar, de cima para baixo; "chefe" guarda o último.
 ## No chefe, "vida" substitui a da ficha do monstro.
 const CALABOUCOS := {
-	"toca": {"nomes": ["Toca dos Uivos", "Gruta das Presas", "Furna da Lua", "Vale dos Ossos Roídos"], "nivel": 1, "andares": 4, "mapa": "clareira",
-		"grupos": [["lobo", "lobo"], ["lobo", "lobo", "lobo"]],
-		"chefe": [{"id": "lobo", "nome": "Lobo Alfa", "vida": 18}, {"id": "lobo"}, {"id": "lobo"}],
+	"toca": {"nomes": ["Toca dos Uivos", "Gruta das Presas", "Furna da Lua", "Vale dos Ossos Roídos"], "nivel": 1, "andares": 4, "campos": ["clareira", "clareira", "rio", "pantano"],
+		"grupos": [
+			[["lobo", "lobo"], ["lobo", "lobo", "lobo"]],
+			[["lobo", "lobo", "lobo"], ["lobo_alfa", "lobo"]],
+			[["lobo_alfa", "lobo"], ["lobo_alfa", "lobo", "lobo"], ["lobo", "lobo", "lobo"]]],
+		"chefe": [{"id": "lobo_alfa", "nome": "Alfa Ancião", "vida": 16}, {"id": "lobo"}, {"id": "lobo"}],
 		"tesouros": ["moedas_antigas", "moedas_antigas", "calice_prata"], "premio": "calice_prata", "recompensa": 80},
-	"mina": {"nomes": ["Mina Tomada", "Túneis Tortos", "Poço dos Ladinos", "Galeria do Veneno"], "nivel": 2, "andares": 4, "mapa": "clareira",
-		"grupos": [["goblin_lanceiro", "goblin_arqueiro"], ["goblin_lanceiro", "goblin_lanceiro", "goblin_arqueiro"], ["lobo", "lobo", "goblin_arqueiro"]],
-		"chefe": [{"id": "goblin_lanceiro", "nome": "Rei Goblin", "vida": 26}, {"id": "goblin_lanceiro"}, {"id": "goblin_arqueiro"}],
+	"mina": {"nomes": ["Mina Tomada", "Túneis Tortos", "Poço dos Ladinos", "Galeria do Veneno"], "nivel": 2, "andares": 4, "campos": ["caverna", "caverna", "rio", "clareira"],
+		"grupos": [
+			[["goblin_lanceiro", "goblin_arqueiro"], ["lobo", "lobo", "goblin_arqueiro"]],
+			[["goblin_lanceiro", "goblin_lanceiro", "goblin_arqueiro"], ["goblin_lanceiro", "goblin_xama"], ["lobo_alfa", "lobo", "goblin_arqueiro"]],
+			[["goblin_campeao", "goblin_arqueiro"], ["goblin_lanceiro", "goblin_arqueiro", "goblin_xama"], ["goblin_campeao", "goblin_xama"]]],
+		"chefe": [{"id": "goblin_campeao", "nome": "Rei Goblin", "vida": 22}, {"id": "goblin_lanceiro"}, {"id": "goblin_xama"}],
 		"tesouros": ["moedas_antigas", "calice_prata"], "premio": "joia_lapidada", "recompensa": 150},
-	"cripta": {"nomes": ["Cripta Esquecida", "Catacumba Rachada", "Mausoléu Partido", "Ossário Antigo"], "nivel": 3, "andares": 5, "mapa": "ruinas",
-		"grupos": [["esqueleto", "esqueleto"], ["esqueleto", "esqueleto", "esqueleto"], ["esqueleto", "goblin_arqueiro", "goblin_lanceiro"]],
-		"chefe": [{"id": "esqueleto", "nome": "Senhor da Cripta", "vida": 30}, {"id": "esqueleto"}, {"id": "esqueleto"}],
+	"cripta": {"nomes": ["Cripta Esquecida", "Catacumba Rachada", "Mausoléu Partido", "Ossário Antigo"], "nivel": 3, "andares": 5, "campos": ["ruinas", "ruinas", "caverna", "pantano"],
+		"grupos": [
+			[["esqueleto", "esqueleto"], ["esqueleto", "goblin_arqueiro"]],
+			[["esqueleto", "esqueleto"], ["esqueleto", "goblin_lanceiro"], ["goblin_campeao", "goblin_arqueiro"]],
+			[["necromante", "esqueleto"], ["esqueleto", "goblin_arqueiro", "goblin_lanceiro"], ["esqueleto", "goblin_xama"]],
+			[["necromante", "esqueleto"], ["esqueleto", "esqueleto", "esqueleto"], ["necromante", "goblin_campeao"]]],
+		"chefe": [{"id": "necromante", "nome": "Senhor da Cripta", "vida": 18}, {"id": "esqueleto"}, {"id": "esqueleto"}],
 		"tesouros": ["calice_prata", "calice_prata", "joia_lapidada"], "premio": "joia_lapidada", "recompensa": 250},
-	"forte": {"nomes": ["Forte do Ogro", "Ponte Quebrada", "Paliçada Rubra", "Arena do Bruto"], "nivel": 4, "andares": 5, "mapa": "ruinas",
-		"grupos": [["ogro"], ["ogro", "goblin_arqueiro"], ["ogro", "lobo", "lobo"]],
-		"chefe": [{"id": "ogro", "nome": "Quebra-Muralhas", "vida": 48}, {"id": "ogro"}],
+	"forte": {"nomes": ["Forte do Ogro", "Ponte Quebrada", "Paliçada Rubra", "Arena do Bruto"], "nivel": 4, "andares": 5, "campos": ["ruinas", "clareira", "rio", "ruinas"],
+		"grupos": [
+			[["ogro"], ["goblin_campeao", "goblin_lanceiro", "goblin_arqueiro"]],
+			[["ogro"], ["ogro", "goblin_arqueiro"], ["goblin_campeao", "goblin_campeao"]],
+			[["ogro", "lobo"], ["ogro", "goblin_xama"], ["ogro", "goblin_lanceiro"]],
+			[["ogro", "goblin_campeao"], ["ogro", "lobo", "lobo"], ["ogro", "lobo_alfa"]]],
+		"chefe": [{"id": "ogro", "variante": "elite", "nome": "Quebra-Muralhas", "vida": 42}, {"id": "ogro"}],
 		"tesouros": ["calice_prata", "joia_lapidada"], "premio": "coroa_perdida", "recompensa": 400},
-	"covil": {"nomes": ["Covil das Cinzas", "Garganta em Brasa", "Ninho de Fogo", "Cratera Viva"], "nivel": 5, "andares": 6, "mapa": "covil",
-		"grupos": [["ogro", "esqueleto"], ["ogro", "ogro"], ["esqueleto", "esqueleto", "goblin_arqueiro"]],
+	"covil": {"nomes": ["Covil das Cinzas", "Garganta em Brasa", "Ninho de Fogo", "Cratera Viva"], "nivel": 5, "andares": 6, "campos": ["covil", "covil", "caverna", "ruinas"],
+		"grupos": [
+			[["ogro", "esqueleto"], ["esqueleto", "esqueleto", "goblin_arqueiro"]],
+			[["ogro", "esqueleto"], ["necromante", "esqueleto"], ["ogro", "goblin_xama"]],
+			[["ogro", "goblin_campeao"], ["ogro", "lobo_alfa"], ["ogro", "goblin_xama"]],
+			[["ogro", "lobo_alfa"], ["ogro", "necromante"], ["ogro", "goblin_campeao", "goblin_xama"]],
+			[["ogro", "ogro"], ["ogro", "necromante", "esqueleto"]]],
 		"chefe": [{"id": "dragao", "nome": "Dragão das Cinzas", "vida": 70}, {"id": "lobo"}, {"id": "lobo"}],
 		"tesouros": ["joia_lapidada", "joia_lapidada", "coroa_perdida"], "premio": "coroa_perdida", "recompensa": 700},
 }
+
+## Estilos de campo das emboscadas na estrada.
+const CAMPOS_ESTRADA := ["clareira", "rio", "pantano"]
 
 ## Lugares do mapa da região, em pixels de uma tela de 1280 x 720. A cidade fica no centro.
 const CIDADE := Vector2(640, 372)

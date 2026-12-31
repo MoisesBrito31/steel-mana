@@ -12,7 +12,7 @@ Em **Trocar personagem** ficam os seus personagens e os prontos, com classe, ní
 
 Em **Montar baralho**, clique em uma carta para adicionar e use o botão direito para retirar. Há busca e filtros por classe, vigor, nível, custo e tipo, e o painel ao lado mostra as chances de compra. No mesmo lugar você troca a classe (Soldado ou Mago) e, clicando na arma, na armadura ou no escudo, o equipamento salvo com o baralho. Na linha **Vigor** ficam as melhorias: uma por nível, até o 5. Os baralhos ficam em `%APPDATA%/Godot/app_userdata/Steel & Mana/baralhos.json`.
 
-Para enfrentar monstros, abra a aba **Monstros** no painel do adversário e use − e + para escolher quantos de cada, até 4 no total. A lista no topo traz cinco grupos prontos, com o nível recomendado para um herói sozinho.
+Para enfrentar monstros, abra a aba **Monstros** no painel do adversário e use − e + para escolher quantos de cada, até 4 no total. Dá para enfrentar o grupo na versão comum, de elite ou corrompida. A lista no topo traz cinco grupos prontos, com o nível recomendado para um herói sozinho.
 
 **Campanha**, no menu principal, põe você no comando de uma guilda: contrate na cidade, saia pelo portão, explore calabouços e venda o que trouxer. As regras estão em [docs/campanha.md](docs/campanha.md). Dá para manter várias campanhas, cada uma guardada sozinha em um arquivo da pasta `campanhas`, ao lado dos baralhos.
 
@@ -25,7 +25,7 @@ Para enfrentar monstros, abra a aba **Monstros** no painel do adversário e use 
 | Cartas e equipamentos | `dados/*_db.gd` |
 | Monstros, cartas deles e encontros | `dados/monstros_db.gd` |
 | Bonecos dos monstros | `interface/monstro.gd` |
-| Mapas | `dados/mapas_db.gd` |
+| Terrenos, estilos de campo e mapas | `dados/mapas_db.gd` |
 | Preços, itens e calabouços da campanha | `dados/campanha_db.gd` |
 | Regras da campanha | `motor/campanha.gd` |
 | Desenhos da cidade, do mapa e dos itens | `arte/campanha/<id>.svg` |

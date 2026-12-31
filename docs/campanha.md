@@ -1,6 +1,6 @@
 # Steel & Mana: campanha
 
-**Versão 1.3.** Primeira base jogável. Os números ficam em `dados/campanha_db.gd`.
+**Versão 1.5.** Primeira base jogável. Os números ficam em `dados/campanha_db.gd`.
 
 O jogador é o gestor de uma equipe de aventureiros. O dinheiro move tudo: contratar, pagar salários, equipar, treinar e curar custam ouro, e o ouro vem do que se vende na cidade. **Combate não dá experiência, só itens.**
 
@@ -129,11 +129,38 @@ Vão de 1 a 3 aventureiros. Os andares descem, cada um com 5 salas fechadas que 
 
 | Calabouço | Nível | Andares | Chefe | Recompensa |
 |---|---:|---:|---|---:|
-| Toca | 1 | 4 | Lobo Alfa | 80 |
+| Toca | 1 | 4 | Alfa Ancião | 80 |
 | Mina | 2 | 4 | Rei Goblin | 150 |
 | Cripta | 3 | 5 | Senhor da Cripta | 250 |
 | Forte | 4 | 5 | Quebra-Muralhas | 400 |
 | Covil | 5 | 6 | Dragão das Cinzas | 700 |
+
+### 4.1. Andares mais fundos são mais difíceis
+
+Cada andar tem a própria lista de grupos, e o mesmo grupo nunca aparece duas vezes seguidas. Em cima estão os monstros comuns. Mais abaixo aparecem os líderes e os grupos maiores:
+
+| Calabouço | Primeiros andares | Últimos andares |
+|---|---|---|
+| Toca | Lobos | Lobo Alfa com a matilha |
+| Mina | Goblins comuns e lobos | Goblin Campeão e Goblin Xamã |
+| Cripta | Esqueletos e goblins | Necromante acompanhado, ou três esqueletos |
+| Forte | Um ogro, ou goblins com o Campeão | Ogro com Campeão, Lobo Alfa ou dois lobos |
+| Covil | Ogro ou esqueletos em grupos mistos | Dois ogros, ou ogro com Necromante e esqueleto |
+
+Além disso, um dos monstros do encontro pode vir em versão **de Elite** ou **Corrompida** (ver [regras.md](regras.md), seção 16). A chance vai de 15% no primeiro andar a 40% no último antes do chefe.
+
+### 4.2. Campos de batalha
+
+Cada encontro sorteia um campo novo entre os estilos do calabouço. O chefe luta sempre no estilo principal, mas em um campo sorteado. Os terrenos estão em [regras.md](regras.md), seção 8.
+
+| Lugar | Estilo principal | Também aparecem |
+|---|---|---|
+| Toca | Clareira | Margem do Rio, Pântano |
+| Mina | Caverna | Margem do Rio, Clareira |
+| Cripta | Ruínas | Caverna, Pântano |
+| Forte | Ruínas | Clareira, Margem do Rio |
+| Covil | Covil | Caverna, Ruínas |
+| Estrada (ladrões) | Clareira, Margem do Rio ou Pântano | |
 
 ## 5. Itens
 
@@ -141,11 +168,18 @@ Por enquanto só servem para vender. Os de monstro serão ingredientes de armas 
 
 Cada monstro deixa sempre o item comum e, em 30% das vezes, também o raro. O chefe sempre deixa os dois.
 
+- **Elite:** deixa o comum em dobro e o raro com certeza.
+- **Corrompido:** deixa também uma Essência de Miasma, que vale 25.
+
 | Monstro | Comum | Valor | Raro | Valor |
 |---|---|---:|---|---:|
-| Lobo Corrompido | Pele de Lobo | 7 | Presa Corrompida | 20 |
-| Goblins | Tendão de Goblin | 11 | Frasco de Veneno | 30 |
+| Lobo | Pele de Lobo | 7 | Presa Afiada | 20 |
+| Lobo Alfa | Presa Afiada | 20 | Presa do Alfa | 45 |
+| Goblins Lanceiro e Arqueiro | Tendão de Goblin | 11 | Frasco de Veneno | 30 |
+| Goblin Xamã | Tendão de Goblin | 11 | Totem Goblin | 45 |
+| Goblin Campeão | Tendão de Goblin | 11 | Insígnia do Campeão | 60 |
 | Esqueleto | Osso Rúnico | 20 | Pó de Cripta | 50 |
+| Necromante | Osso Rúnico | 20 | Crânio Entalhado | 100 |
 | Ogro | Ferro Bruto | 55 | Dente de Ogro | 120 |
 | Dragão Jovem | Escama de Dragão | 180 | Coração de Dragão | 450 |
 
