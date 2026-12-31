@@ -1,6 +1,6 @@
 # Steel & Mana: campanha
 
-**Versão 1.5.** Primeira base jogável. Os números ficam em `dados/campanha_db.gd`.
+**Versão 1.6.** Primeira base jogável. Os números ficam em `dados/campanha_db.gd`.
 
 O jogador é o gestor de uma equipe de aventureiros. O dinheiro move tudo: contratar, pagar salários, equipar, treinar e curar custam ouro, e o ouro vem do que se vende na cidade. **Combate não dá experiência, só itens.**
 
@@ -137,6 +137,8 @@ Vão de 1 a 3 aventureiros. Os andares descem, cada um com 5 salas fechadas que 
 
 ### 4.1. Andares mais fundos são mais difíceis
 
+O **Alfa Ancião** tem 30 de vida e começa com um lobo ao lado. Uma vez por combate, uiva e invoca mais três. O Rosnar dele dá +2 de dano aos lobos próximos, então vale separar a matilha ou derrubá-lo cedo.
+
 Cada andar tem a própria lista de grupos, e o mesmo grupo nunca aparece duas vezes seguidas. Em cima estão os monstros comuns. Mais abaixo aparecem os líderes e os grupos maiores:
 
 | Calabouço | Primeiros andares | Últimos andares |
@@ -175,6 +177,7 @@ Cada monstro deixa sempre o item comum e, em 30% das vezes, também o raro. O ch
 |---|---|---:|---|---:|
 | Lobo | Pele de Lobo | 7 | Presa Afiada | 20 |
 | Lobo Alfa | Presa Afiada | 20 | Presa do Alfa | 45 |
+| Alfa Ancião | Presa Afiada | 20 | Presa do Alfa | 45 |
 | Goblins Lanceiro e Arqueiro | Tendão de Goblin | 11 | Frasco de Veneno | 30 |
 | Goblin Xamã | Tendão de Goblin | 11 | Totem Goblin | 45 |
 | Goblin Campeão | Tendão de Goblin | 11 | Insígnia do Campeão | 60 |

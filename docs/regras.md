@@ -1,6 +1,6 @@
 # Steel & Mana: regras do jogo
 
-**Versão 2.33.** Regras implementadas no primeiro protótipo.
+**Versão 2.34.** Regras implementadas no primeiro protótipo.
 
 Marcadores como **[P-21]** apontam para uma decisão em aberto em [pendencias.md](pendencias.md). As cartas estão em [cartas.md](cartas.md).
 
@@ -449,6 +449,7 @@ São controlados sempre pela IA e seguem as mesmas regras dos personagens: baral
 |---|---:|---:|---:|---:|---|---|
 | Lobo | 7 | 4 | 3 | 1 | Presas: 3 de dano, alcance 1, 2M | Matilha |
 | Lobo Alfa | 13 | 4 | 3 | 2 | Presas do Alfa: 4 de dano, alcance 1, 2M | Matilha, Líder |
+| Alfa Ancião (chefe) | 30 | 4 | 3 | 2 | Presas do Alfa: 4 de dano, alcance 1, 2M | Matilha, Uivo Ancestral |
 | Goblin Lanceiro | 12 | 3 | 3 | 1 | Lança Torta: 3 de dano, alcance 2, 2M | Covarde |
 | Goblin Arqueiro | 10 | 3 | 3 | 1 | Arco de Tendão: 3 de dano, alcance 4, 2M | Covarde |
 | Goblin Xamã | 10 | 3 | 3 | 1 | Cajado de Osso: 2 de dano mágico, alcance 4, 2M | Covarde |
@@ -467,6 +468,7 @@ São controlados sempre pela IA e seguem as mesmas regras dos personagens: baral
 | Brutamontes | Seus ataques com arma empurram o alvo 1 casa. |
 | Fúria | Com metade da vida ou menos, causa +2 de dano e pode atacar com a arma uma vez a mais por turno. |
 | Líder | Enquanto estiver de pé, os ataques com arma dos outros aliados causam +1 de dano. |
+| Uivo Ancestral | Chefe. Uma vez por combate, invoca 3 lobos. |
 | Vingança | Cada vez que um aliado cai, causa +1 de dano até o fim do combate. |
 
 **Versões:** qualquer monstro pode vir em uma delas, que se soma aos traços dele.
@@ -477,6 +479,10 @@ São controlados sempre pela IA e seguem as mesmas regras dos personagens: baral
 | Corrompido | Ganha 1M a mais por turno. Ao cair, explode: todos nas casas vizinhas perdem 3 de vida, inclusive aliados dele | Arroxeado, com cristais de Miasma |
 
 Uma explosão pode derrubar outro corrompido, que explode também. Se ela levar os últimos dos dois lados, é empate.
+
+**Invocação:** os monstros invocados ocupam as casas livres mais próximas de quem os chamou e entram no time dele. Chegam sem cartas nem energia: podem se mover no mesmo turno e compram a mão no turno seguinte. Para vencer, é preciso derrubá-los também. Na campanha, não deixam espólio.
+
+**Cartas de uso único:** o Uivo Ancestral já começa na mão, não ocupa o lugar de outra carta e sai do jogo depois de usado.
 
 No menu, o jogador monta o grupo com 1 a 4 monstros, iguais ou misturados, ou usa um encontro pronto, e escolhe a versão do grupo: comum, elite ou corrompido.
 

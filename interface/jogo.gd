@@ -364,7 +364,7 @@ func _animar_eventos() -> void:
 				await _tabuleiro.tocar(e)
 			_:
 				await _tabuleiro.tocar(e)
-				if e.t in ["dano", "cura", "quebra", "condicao", "remontar", "furia"]:
+				if e.t in ["invocar", "reforco", "dano", "cura", "quebra", "condicao", "remontar", "furia"]:
 					_atualizar_painel(e.p.time)
 
 
@@ -567,10 +567,14 @@ func _atualizar() -> void:
 
 func _atualizar_painel(lado: int) -> void:
 	_limpar(_paineis[lado])
-	var grupo := combate.personagens.filter(func(p: Personagem) -> bool: return p.time == lado)
+	var grupo := combate.personagens.filter(func(p: Personagem) -> bool: return p.time == lado and _tabuleiro.peca_de(p) != null)
+	# Com muitos em campo, os caídos somem e as linhas encolhem para não cobrir os botões.
+	var cheio := grupo.size() > 4
 	for p: Personagem in grupo:
+		if cheio and not p.vivo():
+			continue
 		if grupo.size() > 1:
-			_mostrar_resumido(_paineis[lado], p)
+			_mostrar_resumido(_paineis[lado], p, cheio)
 		else:
 			_mostrar_personagem(_paineis[lado], p)
 	if grupo.size() > 1 and ativo in grupo and ativo.vivo() and ativo.monstro == "":
@@ -578,7 +582,7 @@ func _atualizar_painel(lado: int) -> void:
 
 
 ## Versão curta do painel, para caber um grupo inteiro.
-func _mostrar_resumido(painel: VBoxContainer, p: Personagem) -> void:
+func _mostrar_resumido(painel: VBoxContainer, p: Personagem, curto := false) -> void:
 	var linha := HBoxContainer.new()
 	linha.add_theme_constant_override("separation", 8)
 	linha.tooltip_text = _texto_resumido(p)
@@ -590,12 +594,12 @@ func _mostrar_resumido(painel: VBoxContainer, p: Personagem) -> void:
 	moldura.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var aberto := p == ativo and p.monstro == ""
 	moldura.add_theme_stylebox_override("panel", Estilo.caixa(Color("c8ab78"), Estilo.DESTAQUE if aberto else Estilo.TIMES[p.time], 3 if aberto else 2, 2, 2))
-	moldura.add_child(Estilo.imagem(_tabuleiro.peca_de(p).retrato, Vector2(48, 58)))
+	moldura.add_child(Estilo.imagem(_tabuleiro.peca_de(p).retrato, Vector2(38, 46) if curto else Vector2(48, 58)))
 	linha.add_child(moldura)
 	var dados := VBoxContainer.new()
 	dados.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dados.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	dados.add_theme_constant_override("separation", 3)
+	dados.add_theme_constant_override("separation", 0 if curto else 3)
 	linha.add_child(dados)
 	var nome := Estilo.titulo(p.nome, 14, Estilo.DESTAQUE if aberto else Estilo.TEXTO)
 	nome.clip_text = true
@@ -605,17 +609,25 @@ func _mostrar_resumido(painel: VBoxContainer, p: Personagem) -> void:
 		dados.add_child(Estilo.rotulo("Derrotado", 13, Estilo.APAGADO))
 		linha.modulate = Color(0.6, 0.55, 0.55, 0.75)
 		return
-	dados.add_child(_barra_vida(p, 16))
+	dados.add_child(_barra_vida(p, 14 if curto else 16))
 	var numeros := HBoxContainer.new()
 	numeros.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	numeros.add_theme_constant_override("separation", 8 if p.monstro != "" else 3)
 	dados.add_child(numeros)
 	for tipo: String in _tipos_vigor(p):
-		numeros.add_child(Gema.criar(tipo, str(p.reserva[tipo]), 24))
-	numeros.add_child(Estilo.rotulo("Mover %d   Mão %d" % [combate.movimento(p), p.mao.size()], 12, Estilo.APAGADO))
+		numeros.add_child(Gema.criar(tipo, str(p.reserva[tipo]), 20 if curto else 24))
+	numeros.add_child(Estilo.rotulo(("Mv %d  Mão %d" if curto else "Mover %d   Mão %d") % [combate.movimento(p), p.mao.size()], 12, Estilo.APAGADO))
 	var condicoes := p.condicoes.keys().filter(func(c: String) -> bool: return p.com_condicao(c, combate.turno))
+	if p.soma("rosnado", combate.turno) > 0:
+		condicoes.append("+%d dano" % p.soma("rosnado", combate.turno))
 	if not condicoes.is_empty():
-		dados.add_child(Estilo.rotulo(", ".join(condicoes).capitalize(), 12, Color("cbb3ff")))
+		var aviso := Estilo.rotulo(", ".join(condicoes.map(func(c: String) -> String: return c.left(1).to_upper() + c.substr(1))), 12, Color("cbb3ff"))
+		if curto:
+			aviso.clip_text = true
+			aviso.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			numeros.add_child(aviso)
+		else:
+			dados.add_child(aviso)
 
 
 func _tipos_vigor(p: Personagem) -> Array:

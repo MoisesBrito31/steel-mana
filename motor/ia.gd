@@ -172,6 +172,7 @@ func _valor(c: Combate, p: Personagem) -> float:
 	# Patada de Urso: um turno inteiro sem poder gastar Força.
 	if p.soma("sem_forca", c.turno + 1) > 0:
 		v -= 2.0 + 0.3 * mini(p.reserva.F, 10)
+	v += 0.6 * p.soma("rosnado", c.turno + 1)
 	if p.soma("emboscada", c.turno + 1) > 0:
 		v += 1.5 if c.inimigos_em(p, c.casas_arma(p)).is_empty() else 0.6 * p.dados_arma().get("dano", 0)
 	if p.com_condicao("lento", c.turno):
@@ -355,7 +356,7 @@ func _descartar(c: Combate) -> Dictionary:
 	var cartas: Array = []
 	var mantidas := 0
 	for par: Array in notas:
-		if Cartas.obter(p.mao[par[1]]).tipo == "vigor":
+		if Cartas.obter(p.mao[par[1]]).tipo == "vigor" or Cartas.obter(p.mao[par[1]]).get("unica", false):
 			continue
 		if par[0] >= 1.0 and mantidas < MANTER:
 			mantidas += 1

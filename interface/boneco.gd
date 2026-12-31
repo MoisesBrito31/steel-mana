@@ -497,6 +497,11 @@ func mudar_vida(valor: int) -> void:
 
 
 ## Encolhe ou cresce, para o teleporte.
+## Some de vista até ser chamado por escalar(1).
+func encolher() -> void:
+	_corpo.scale = Vector3.ONE * 0.01
+
+
 func escalar(valor: float) -> void:
 	var t := _tween()
 	t.tween_property(_corpo, "scale", Vector3(valor, 1.0 if valor == 1.0 else 1.8, valor).max(Vector3.ONE * 0.01), 0.16)

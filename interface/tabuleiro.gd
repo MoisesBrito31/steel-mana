@@ -173,6 +173,18 @@ func _criar_boneco(p: Personagem, classe: String) -> void:
 
 
 ## Fotografa um boneco igual, em um mundo à parte, para o painel do personagem.
+## Um monstro invocado entra em cena, na casa em que o motor o pôs.
+func _chegar(p: Personagem) -> void:
+	_criar_boneco(p, "soldado")
+	var peca: Boneco = _pecas.back()
+	_retratar(peca)
+	peca.encolher()
+	Som.tocar("rugido", 0.12)
+	_efeitos.coluna(peca.position, Color("ffb27a"))
+	_efeitos.faiscas(peca.position + Vector3.UP * 0.2, Color("a08560"), 30, 2.2, false, 0.6)
+	await peca.escalar(1.0)
+
+
 func _retratar(boneco: Boneco) -> void:
 	var foto: Array = Monstro.FOTO.get(boneco.p.monstro, [Vector3(0, 1.12 if boneco.classe == "mago" else 1.05, 0), 1.0])
 	var estudio := estudio_de(boneco.p, boneco.classe, Vector2i(160, 192), foto[0], foto[1])
@@ -430,8 +442,8 @@ func tocar(e: Dictionary) -> void:
 			var ataca: bool = carta.get("efeitos", []).any(func(f: Dictionary) -> bool: return f.tipo in ["ataque", "investida", "devolver"])
 			if not ataca:
 				Som.tocar({"melhoria": "melhoria", "defesa": "escudo", "movimento": "esquiva", "esquiva": "esquiva"}.get(carta.subtipo, "conjurar"))
-				peca.gesto(carta.subtipo == "melhoria" or peca.classe == "mago" or e.id in ["uivo", "rugido", "tambor_de_guerra", "marcar_presa"])
-				if e.id in ["uivo", "rugido", "tambor_de_guerra", "marcar_presa"]:
+				peca.gesto(carta.subtipo == "melhoria" or peca.classe == "mago" or e.id in ["uivo", "rugido", "tambor_de_guerra", "marcar_presa", "uivo_ancestral", "rosnar"])
+				if e.id in ["uivo", "rugido", "tambor_de_guerra", "marcar_presa", "uivo_ancestral", "rosnar"]:
 					Som.tocar("rugido", 0.05)
 				_efeitos.aura(pos, carta.subtipo)
 				await _pausa(0.3)
@@ -531,6 +543,18 @@ func tocar(e: Dictionary) -> void:
 			_tremor = 0.2
 			texto(peca.topo(), "Fúria!", Color("ff7a4a"), 30)
 			await _pausa(0.7)
+		"invocar":
+			await _chegar(e.novo)
+		"reforco":
+			Som.tocar("rugido", 0.05)
+			_efeitos.onda(pos, Color("ff7a4a"), e.raio, 0.6)
+			for p: Personagem in e.afetados:
+				if p.vivo() and peca_de(p) != null:
+					_efeitos.onda(peca_de(p).position, Color("ff7a4a"), 0.8, 0.45)
+					texto(peca_de(p).topo(), "+%d de dano" % e.valor, Color("ff9a6a"), 20)
+			if e.afetados.is_empty():
+				texto(peca.topo(), "Ninguém por perto", Color("ff9a6a"), 18)
+			await _pausa(0.6)
 		"vinganca":
 			Som.tocar("rugido", 0.08)
 			peca.gesto(true)

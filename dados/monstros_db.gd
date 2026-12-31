@@ -13,6 +13,7 @@ const TRACOS := {
 	"brutamontes": {"nome": "Brutamontes", "texto": "Seus ataques com arma empurram o alvo 1 casa."},
 	"furia": {"nome": "Fúria", "texto": "Com metade da vida ou menos, causa +2 de dano e pode atacar com a arma uma vez a mais por turno."},
 	"lider": {"nome": "Líder", "texto": "Enquanto estiver de pé, os ataques com arma dos outros aliados causam +1 de dano."},
+	"ancestral": {"nome": "Uivo Ancestral", "texto": "Chefe. Uma vez por combate, invoca 3 lobos."},
 	"vinganca": {"nome": "Vingança", "texto": "Cada vez que um aliado cai, causa +1 de dano até o fim do combate."},
 	"elite": {"nome": "Elite", "texto": "Tem metade a mais de vida, e seus ataques causam +1 de dano."},
 	"corrompido": {"nome": "Corrompido", "texto": "Ganha 1 de Miasma a mais por turno. Ao cair, explode: todos nas casas vizinhas perdem 3 de vida, inclusive aliados."},
@@ -70,6 +71,17 @@ const CARTAS := {
 		"texto": "Alcance 4. Até o final do turno, os ataques contra um inimigo causam +2 de dano.",
 		"alvo": "inimigo", "alcance": {"tipo": "distancia", "alcance_min": 1, "alcance_max": 4},
 		"efeitos": [{"tipo": "temp", "chave": "exposto", "valor": 2, "no_alvo": true}]},
+	# --- Alfa Ancião ---
+	"uivo_ancestral": {"nome": "Uivo Ancestral", "tipo": "habilidade", "subtipo": "tatica", "classe": "monstro", "nivel": 1, "custo": {"M": 4}, "unica": true,
+		"texto": "Uma vez por combate. Invoque 3 lobos perto de você. Eles já podem se mover, mas só compram cartas no próximo turno.",
+		"efeitos": [{"tipo": "invocar", "monstro": "lobo", "quantos": 3}]},
+	"rosnar": {"nome": "Rosnar", "tipo": "habilidade", "subtipo": "tatica", "classe": "monstro", "nivel": 1, "custo": {"M": 2},
+		"texto": "Até o final do próximo turno, os outros lobos a até 5 casas, em círculo, causam +2 de dano. Não acumula.",
+		"efeitos": [{"tipo": "temp", "chave": "rosnado", "valor": 2, "turnos": 2, "acumula": false, "raio": 5, "monstros": ["lobo", "lobo_alfa", "alfa_anciao"]}]},
+	"lamber_feridas": {"nome": "Lamber Feridas", "tipo": "habilidade", "subtipo": "tatica", "classe": "monstro", "nivel": 1, "custo": {"M": 2},
+		"texto": "Alcance 3. Outro aliado recupera 4 de vida.",
+		"alvo": "aliado", "alcance": {"tipo": "distancia", "alcance_min": 1, "alcance_max": 3},
+		"efeitos": [{"tipo": "curar", "valor": 4, "no_alvo": true}]},
 	# --- Goblins ---
 	"remendo_tribal": {"nome": "Remendo Tribal", "tipo": "habilidade", "subtipo": "tatica", "classe": "monstro", "nivel": 2, "custo": {"M": 3},
 		"texto": "Alcance 4. Outro aliado recupera 5 de vida.",
@@ -164,11 +176,14 @@ const CARTAS := {
 ## vida, movimento e mao substituem os valores dos personagens.
 ## agilidade soma na disputa de quem começa o turno, no lugar da Destreza.
 ## miasma: quantidade de cartas de energia [comuns, densas].
+## inatas: cartas "unica", que já começam na mão, não ocupam o lugar de outra e saem do jogo ao serem usadas.
 const FICHAS := {
 	"lobo": {"nome": "Lobo", "nivel": 1, "vida": 7, "movimento": 4, "mao": 3, "agilidade": 1, "arma": "presas",
 		"tracos": ["matilha"], "miasma": [4, 0], "cartas": ["bote", "mordida_dilacerante", "couro_grosso", "uivo"]},
 	"lobo_alfa": {"nome": "Lobo Alfa", "nivel": 1, "vida": 13, "movimento": 4, "mao": 3, "agilidade": 2, "arma": "presas_alfa",
 		"tracos": ["matilha", "lider"], "miasma": [4, 0], "cartas": ["bote", "marcar_presa", "couro_grosso", "uivo"]},
+	"alfa_anciao": {"nome": "Alfa Ancião", "nivel": 1, "vida": 30, "movimento": 4, "mao": 3, "agilidade": 2, "arma": "presas_alfa",
+		"tracos": ["matilha", "ancestral"], "miasma": [4, 1], "cartas": ["rosnar", "rosnar", "marcar_presa", "lamber_feridas", "couro_grosso"], "inatas": ["uivo_ancestral"]},
 	"goblin_lanceiro": {"nome": "Goblin Lanceiro", "nivel": 2, "vida": 12, "movimento": 3, "mao": 3, "agilidade": 1, "arma": "lanca_goblin",
 		"tracos": ["covarde"], "miasma": [4, 0], "cartas": ["estocada_suja", "rede", "esquiva_covarde", "mordida_dilacerante"]},
 	"goblin_arqueiro": {"nome": "Goblin Arqueiro", "nivel": 2, "vida": 10, "movimento": 3, "mao": 3, "agilidade": 1, "arma": "arco_goblin",

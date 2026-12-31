@@ -176,6 +176,9 @@ Usadas só pela IA e pagas com Miasma (M). As regras dos monstros estão na seç
 | `mordida_dilacerante` | Dilacerar | Reação de ataque | 1 | 1M | Ao atacar com a arma, o ataque causa +2 de dano. |
 | `couro_grosso` | Couro Grosso | Defesa | 1 | 1M | Em resposta a um ataque contra você, reduza o dano dele em 3. |
 | `uivo` | Uivo | Tática | 1 | 2M | Até o final do turno, os ataques de todos os seus aliados e os seus causam +1 de dano. |
+| `uivo_ancestral` | Uivo Ancestral | Tática | 1 | 4M | Uma vez por combate. Invoque 3 lobos perto de você. Eles já podem se mover, mas só compram cartas no próximo turno. |
+| `rosnar` | Rosnar | Tática | 1 | 2M | Até o final do próximo turno, os outros lobos a até 5 casas, em círculo, causam +2 de dano. Não acumula. |
+| `lamber_feridas` | Lamber Feridas | Tática | 1 | 2M | Alcance 3. Outro aliado recupera 4 de vida. |
 | `estocada_suja` | Golpe Sujo | Reação de ataque | 2 | 2M | Ao atacar com a arma, o ataque causa +1 de dano e, se acertar, deixa o alvo lento. |
 | `ponta_envenenada` | Ponta Envenenada | Reação de ataque | 2 | 2M | Ao atacar com a arma, se o ataque acertar, envenena o alvo: ele perde 2 de vida no final deste turno e do próximo. |
 | `rede` | Rede | Tática | 2 | 3M | Alcance 3. Aplique enraizado a um inimigo. |
@@ -209,6 +212,7 @@ Usadas só pela IA e pagas com Miasma (M). As regras dos monstros estão na seç
 |---|---:|---:|---|
 | Lobo | 4 | 0 | Bote, Dilacerar, Couro Grosso, Uivo |
 | Lobo Alfa | 4 | 0 | Bote, Marcar a Presa, Couro Grosso, Uivo |
+| Alfa Ancião | 4 | 1 | 2 × Rosnar, Marcar a Presa, Lamber Feridas, Couro Grosso, e o Uivo Ancestral já na mão |
 | Goblin Lanceiro | 4 | 0 | Golpe Sujo, Rede, Esquiva Covarde, Dilacerar |
 | Goblin Arqueiro | 4 | 0 | Ponta Envenenada, Rede, Esquiva Covarde, Dilacerar |
 | Goblin Xamã | 4 | 1 | Remendo Tribal, Tambor de Guerra, Praga, Esquiva Covarde |

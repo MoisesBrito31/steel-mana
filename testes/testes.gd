@@ -256,7 +256,7 @@ func teste_campanha_derrota_chefe_e_ladroes() -> void:
 	c.expedicao.andar = c.expedicao.andares.size() - 1
 	igual(c.revelar(0).tipo, "chefe", "o chefe guarda o último andar")
 	var configs := c.configs_combate()
-	igual([configs[3].nome, configs[3].vida], ["Alfa Ancião", 16], "o chefe é mais resistente")
+	igual([configs[3].nome, configs[3].vida], ["Alfa Ancião", 30], "o chefe é mais resistente")
 	var antes := c.ouro
 	r = c.resolver_combate(true, [30, 30, 30], [0, 0, 0])
 	ok(c.calabouco(alvo).is_empty() and c.selados == 1, "vencer o chefe sela o calabouço")
@@ -1699,6 +1699,66 @@ func teste_monstros_variantes() -> void:
 	igual([c.acabou, c.vencedor], [true, Combate.EMPATE], "se a explosão leva o último herói, é empate")
 
 
+func teste_alfa_anciao() -> void:
+	var c := cena_monstros(["alfa_anciao", "lobo", "ogro"], [Vector2i(8, 5), Vector2i(5, 5), Vector2i(9, 9)])
+	var alfa := c.personagens[1]
+	igual([alfa.vida, alfa.mao_ocupada(), "uivo_ancestral" in alfa.mao], [30, 0, true], "30 de vida, e o uivo já na mão")
+	# Rosnar: só os outros lobos, a até 5 casas em círculo, e sem acumular.
+	var morder := {"acao": "atacar", "p": 2, "modo": 0, "x": 0, "casa": Vector2i(4, 5)}
+	dar(c, 1, ["rosnar", "rosnar"])
+	for i in 2:
+		c.prioridade = 1
+		igual(carta(c, 1, "rosnar"), "", "rosna")
+		resolver(c)
+	igual(c.personagens.map(func(p: Personagem) -> int: return p.soma("rosnado", 1)), [0, 0, 2, 0], "não acumula nem vale para ele ou para o ogro")
+	igual([c.personagens[2].soma("rosnado", 2), c.personagens[2].soma("rosnado", 3)], [2, 0], "dura até o final do próximo turno")
+	c.prioridade = 1
+	c.executar(morder)
+	resolver(c)
+	igual(c.personagens[0].vida, 25, "3 + 2")
+	for caso: Array in [[Vector2i(4, 2), 2], [Vector2i(3, 5), 2], [Vector2i(4, 1), 0], [Vector2i(2, 5), 0]]:
+		c = cena_monstros(["alfa_anciao", "lobo"], [Vector2i(8, 5), caso[0]])
+		dar(c, 1, ["rosnar"])
+		carta(c, 1, "rosnar")
+		resolver(c)
+		igual(c.personagens[2].soma("rosnado", 1), caso[1], "círculo de 5: %s" % caso[0])
+	# Uivo: três lobos, uma vez só.
+	c = cena_monstros(["alfa_anciao", "lobo"], [Vector2i(0, 0), Vector2i(1, 0)])
+	c.personagens[1].mao = ["uivo_ancestral"] as Array[String]
+	var eventos: Array = []
+	c.ocorreu.connect(func(e: Dictionary) -> void: eventos.append(e.t))
+	igual(carta(c, 1, "uivo_ancestral"), "", "uiva")
+	resolver(c)
+	igual([c.personagens.size(), eventos.count("invocar")], [6, 3], "três lobos novos")
+	igual(c.personagens.slice(3).map(func(p: Personagem) -> Array: return [p.nome, p.indice, p.time, p.mao.size(), p.vida]),
+		[["Lobo 2", 3, 1, 0, 7], ["Lobo 3", 4, 1, 0, 7], ["Lobo 4", 5, 1, 0, 7]], "chegam sem cartas")
+	var casas := {}
+	for p in c.personagens:
+		casas[p.pos] = true
+		ok(c.mapa.livre(p.pos), "em casa livre")
+	igual(casas.size(), 6, "cada um na sua casa")
+	alfa = c.personagens[1]
+	igual([alfa.gastas, "uivo_ancestral" in alfa.descarte + alfa.baralho + alfa.mao], [["uivo_ancestral"], false], "não volta para o baralho")
+	igual(c.clonar(1, 1).personagens.size(), 6, "a cópia da IA conhece os novos")
+	c.executar({"acao": "passar"})
+	c.executar({"acao": "passar"})
+	resolver(c)
+	igual([c.turno, c.personagens[3].mao.size()], [2, 3], "compram no turno seguinte")
+	# A IA usa os dois poderes por conta própria e não descarta o uivo.
+	c = cena_monstros(["alfa_anciao", "lobo"], [Vector2i(9, 5), Vector2i(8, 5)])
+	c.personagens[1].mao = ["uivo_ancestral"] as Array[String]
+	var ia := IA.criar(1, 1)
+	for i in 12:
+		if c.turno > 1 or c.personagens.size() > 3:
+			break
+		c.executar(ia.decidir(c) if c.quem_decide() == 1 else {"acao": "passar"})
+	igual([c.turno, c.personagens.size()], [1, 6], "a IA uiva assim que pode")
+	c.personagens[1].mao = ["uivo_ancestral"] as Array[String]
+	c.personagens[1].reserva.M = 0
+	c.pilha.append({"t": "descarte", "p": c.personagens[1]})
+	igual(ia.decidir(c), {"acao": "descartar", "cartas": []}, "guarda o uivo")
+
+
 func teste_monstros_apoio() -> void:
 	var c := cena_monstros(["goblin_xama", "lobo"], [Vector2i(7, 5), Vector2i(7, 7)])
 	c.personagens[2].vida = 1
@@ -2026,7 +2086,7 @@ func partidas_aleatorias(lote: int) -> void:
 			var encontro: String = encontros[n % encontros.size()]
 			configs = [a] + MonstrosDB.configs_de(MonstrosDB.ENCONTROS[encontro].monstros.map(func(m: String) -> String: return m + ["", ":elite", ":corrompido"][n % 3]))
 			if n % 4 == 1:
-				configs = [a] + MonstrosDB.configs_de([["lobo_alfa", "lobo:corrompido"], ["goblin_campeao", "goblin_xama:corrompido"], ["necromante", "esqueleto:corrompido"]][n % 3])
+				configs = [a] + MonstrosDB.configs_de([["alfa_anciao", "lobo:corrompido"], ["goblin_campeao", "goblin_xama:corrompido"], ["necromante", "esqueleto:corrompido"]][n % 3])
 			mapa = MapasDB.ESTILOS.keys()[n % MapasDB.ESTILOS.size()]
 			if n % 2 == 0:
 				for i in range(1, configs.size()):
@@ -2040,7 +2100,7 @@ func partidas_aleatorias(lote: int) -> void:
 		c.iniciar(configs, mapa, n)
 		var sorteio := RandomNumberGenerator.new()
 		sorteio.seed = n
-		var tamanhos := configs.map(func(x: Dictionary) -> int: return x.baralho.size())
+		var tamanhos := configs.map(func(x: Dictionary) -> int: return x.baralho.size() + (MonstrosDB.FICHAS[x.monstro].get("inatas", []).size() if x.get("monstro", "") != "" else 0))
 		for passo in 4000:
 			if c.acabou:
 				break
@@ -2054,7 +2114,9 @@ func partidas_aleatorias(lote: int) -> void:
 				ok(false, "comando listado foi recusado: %s %s" % [comando, erro])
 				return
 			for p in c.personagens:
-				var cartas := p.mao + p.baralho + p.descarte + p.melhorias
+				if p.indice >= tamanhos.size():
+					tamanhos.append(MonstrosDB.baralho(p.monstro).size())
+				var cartas := p.mao + p.baralho + p.descarte + p.melhorias + p.gastas
 				for t in c.pilha:
 					if t.t == "carta" and t.p == p and Cartas.obter(t.id).subtipo == "melhoria":
 						cartas.append(t.id)

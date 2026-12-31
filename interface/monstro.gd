@@ -6,7 +6,7 @@ extends Boneco
 ## Ponto e distância da foto no painel.
 const FOTO := {
 	"lobo": [Vector3(0.25, 0.62, 0), 0.95], "goblin_lanceiro": [Vector3(0, 0.82, 0), 0.85], "goblin_arqueiro": [Vector3(0, 0.82, 0), 0.85],
-	"lobo_alfa": [Vector3(0.28, 0.76, 0), 1.15], "goblin_xama": [Vector3(0, 0.88, 0), 0.95], "goblin_campeao": [Vector3(0, 1.0, 0), 1.05],
+	"alfa_anciao": [Vector3(0.32, 0.9, 0), 1.35], "lobo_alfa": [Vector3(0.28, 0.76, 0), 1.15], "goblin_xama": [Vector3(0, 0.88, 0), 0.95], "goblin_campeao": [Vector3(0, 1.0, 0), 1.05],
 	"necromante": [Vector3(0, 1.1, 0), 1.0], "esqueleto": [Vector3(0, 1.08, 0), 0.95], "ogro": [Vector3(0, 1.35, 0), 1.5], "dragao": [Vector3(0.45, 1.25, 0), 1.6],
 }
 
@@ -26,7 +26,7 @@ func _montar() -> void:
 	_luz = Modelos.brilho({"elite": Color("ff4a3a"), "corrompido": Color("d65cff")}.get(p.variante, Color("d65cff") if p.monstro in ["esqueleto", "necromante", "goblin_xama", "dragao"] else Color("ffc04a")), 1.6)
 	_repouso = {"ombro_d": 0.3, "cotovelo_d": 1.1, "ombro_e": 0.15, "cotovelo_e": 0.5, "tronco": 0.0, "giro": 0.0, "punho_d": -PI / 2, "abre": 0.2}
 	match p.monstro:
-		"lobo", "lobo_alfa": _montar_lobo()
+		"lobo", "lobo_alfa", "alfa_anciao": _montar_lobo()
 		"dragao": _montar_dragao()
 		"ogro": _montar_ogro()
 		"esqueleto", "necromante": _montar_esqueleto()
@@ -46,7 +46,7 @@ func _marcar_variante() -> void:
 		return
 	var quatro_patas := _pescoco != null
 	var pai: Node3D = _pescoco if quatro_patas else _tronco
-	var alto: float = {"lobo": 0.06, "lobo_alfa": 0.06, "dragao": 0.12, "ogro": 0.45, "esqueleto": 0.41, "necromante": 0.41}.get(p.monstro, 0.36)
+	var alto: float = {"lobo": 0.06, "lobo_alfa": 0.06, "alfa_anciao": 0.06, "dragao": 0.12, "ogro": 0.45, "esqueleto": 0.41, "necromante": 0.41}.get(p.monstro, 0.36)
 	var largo: float = {"dragao": 0.19, "ogro": 0.27, "esqueleto": 0.13, "necromante": 0.15}.get(p.monstro, 0.14)
 	if p.variante == "elite":
 		_porte.scale *= 1.12
@@ -238,9 +238,10 @@ func _patas(frente: float, tras: float, alto: float, lado_z: float, grossura: fl
 
 
 func _montar_lobo() -> void:
-	var alfa := p.monstro == "lobo_alfa"
-	var pelo := Modelos.texturizado("ruido", _tom(Color("4c4650") if alfa else Color("8b8378")), 3.0)
-	var escuro := Modelos.texturizado("ruido", _tom(Color("e2dccf") if alfa else Color("544c46")), 3.0)
+	var anciao := p.monstro == "alfa_anciao"
+	var alfa := p.monstro == "lobo_alfa" or anciao
+	var pelo := Modelos.texturizado("ruido", _tom(Color("cfd0d6") if anciao else Color("4c4650") if alfa else Color("8b8378")), 3.0)
+	var escuro := Modelos.texturizado("ruido", _tom(Color("6d7484") if anciao else Color("e2dccf") if alfa else Color("544c46")), 3.0)
 	var marfim := Modelos.liso(Color("f4ecd0"))
 	_patas(0.26, -0.27, 0.42, 0.1, 0.038, escuro, marfim)
 	_porte.add_child(_tronco)
@@ -274,6 +275,17 @@ func _montar_lobo() -> void:
 		for i in 9:
 			var a := TAU * i / 9
 			Modelos.malha(_pescoco, Modelos.cone(0.05, 0.002, 0.2, 6), escuro, Vector3(-0.02, 0.05 + 0.1 * cos(a), 0.1 * sin(a)), Vector3(a, 0, 0.9))
+	if anciao:
+		_porte.scale = Vector3.ONE * 1.5
+		altura = 1.45
+		# Cicatrizes no flanco e uma segunda juba, mais longa.
+		var ferida := Modelos.liso(Color("8c3b35"))
+		for i in 3:
+			for lado: float in [-1.0, 1.0]:
+				Modelos.malha(tronco, Modelos.capsula(0.008, 0.16), ferida, Vector3(0.02 - 0.06 * i, 0.04, 0.122 * lado), Vector3(0, 0, 0.35))
+		for i in 11:
+			var a := TAU * i / 11
+			Modelos.malha(_pescoco, Modelos.cone(0.05, 0.002, 0.28, 6), pelo, Vector3(-0.08, 0.02 + 0.13 * cos(a), 0.13 * sin(a)), Vector3(a, 0, 1.15))
 
 
 func _montar_dragao() -> void:

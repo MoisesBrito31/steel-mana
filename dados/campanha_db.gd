@@ -72,6 +72,7 @@ const ITENS := {
 const ESPOLIOS := {
 	"lobo": ["pele_lobo", "presa_corrompida"],
 	"lobo_alfa": ["presa_corrompida", "presa_alfa"],
+	"alfa_anciao": ["presa_corrompida", "presa_alfa"],
 	"goblin_lanceiro": ["tendao_goblin", "frasco_veneno"],
 	"goblin_arqueiro": ["tendao_goblin", "frasco_veneno"],
 	"goblin_xama": ["tendao_goblin", "totem_goblin"],
@@ -108,7 +109,7 @@ const CALABOUCOS := {
 			[["lobo", "lobo"], ["lobo", "lobo", "lobo"]],
 			[["lobo", "lobo", "lobo"], ["lobo_alfa", "lobo"]],
 			[["lobo_alfa", "lobo"], ["lobo_alfa", "lobo", "lobo"], ["lobo", "lobo", "lobo"]]],
-		"chefe": [{"id": "lobo_alfa", "nome": "Alfa Ancião", "vida": 16}, {"id": "lobo"}, {"id": "lobo"}],
+		"chefe": [{"id": "alfa_anciao"}, {"id": "lobo"}],
 		"tesouros": ["moedas_antigas", "moedas_antigas", "calice_prata"], "premio": "calice_prata", "recompensa": 80},
 	"mina": {"nomes": ["Mina Tomada", "Túneis Tortos", "Poço dos Ladinos", "Galeria do Veneno"], "nivel": 2, "andares": 4, "campos": ["caverna", "caverna", "rio", "clareira"],
 		"grupos": [

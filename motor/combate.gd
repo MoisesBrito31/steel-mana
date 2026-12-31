@@ -49,6 +49,8 @@ func iniciar(configs: Array, id_mapa: String, semente := -1) -> void:
 		personagens.append(p)
 		_embaralhar(p.baralho)
 		_comprar_ate(p, p.tamanho_mao)
+		if p.monstro != "":
+			p.mao.append_array(MonstrosDB.FICHAS[p.monstro].get("inatas", []))
 	_definir_inicial()
 
 
@@ -813,7 +815,9 @@ func _cmd_carta(p: Personagem, c: Dictionary) -> String:
 				p.descarte.append("vigor_forca")
 		"movimento":
 			p.mov_gasto += x
-	if carta.subtipo != "melhoria":
+	if carta.get("unica", false):
+		p.gastas.append(id)
+	elif carta.subtipo != "melhoria":
 		p.descarte.append(id)
 	_log("%s jogou %s%s." % [p.nome, carta.nome, " (X = %d)" % x if carta.has("x") else ""])
 	_evento("carta", {"p": p, "id": id, "casa": c.get("casa", p.pos)})
@@ -1055,6 +1059,8 @@ func _aplicar_efeito(t: Dictionary, p: Personagem, carta: Dictionary, efeito: Di
 			if quem != null:
 				quem.vida = mini(quem.vida_max, quem.vida + efeito.valor)
 				_evento("cura", {"p": quem, "valor": efeito.valor, "vida": quem.vida})
+		"invocar":
+			_invocar(p, efeito.monstro, efeito.quantos)
 		"refazer":
 			if em(t.casa) != null:
 				em(t.casa).remontou = false
@@ -1064,12 +1070,18 @@ func _aplicar_efeito(t: Dictionary, p: Personagem, carta: Dictionary, efeito: Di
 			var valor: int = efeito.get("valor", 0) + efeito.get("por_x", 0) * t.x
 			if efeito.get("valor_de", "") == "dano_arma":
 				valor = p.dados_arma().dano
-			if not efeito.get("acumula", true):
-				p.temps = p.temps.filter(func(e: Dictionary) -> bool: return e.chave != efeito.chave)
 			var afetados: Array[Personagem] = [p]
 			if efeito.get("no_alvo", false):
 				afetados.assign([em(t.casa)] if em(t.casa) != null else [])
-			for quem: Personagem in do_time(p.time) if efeito.get("time", false) else afetados:
+			elif efeito.get("time", false):
+				afetados = do_time(p.time)
+			elif efeito.has("raio"):
+				afetados = do_time(p.time).filter(func(outro: Personagem) -> bool:
+					return outro != p and outro.monstro in efeito.monstros and outro.pos.distance_squared_to(p.pos) <= efeito.raio * efeito.raio)
+				_evento("reforco", {"p": p, "afetados": afetados, "valor": valor, "raio": efeito.raio})
+			for quem in afetados:
+				if not efeito.get("acumula", true):
+					quem.temps = quem.temps.filter(func(e: Dictionary) -> bool: return e.chave != efeito.chave)
 				_temp(quem, efeito.chave, valor, efeito.get("inicio", 0), efeito.get("turnos", 1))
 		"compra_ate":
 			p.compra_ate = maxi(p.compra_ate, efeito.valor)
@@ -1147,6 +1159,23 @@ func _aplicar_efeito(t: Dictionary, p: Personagem, carta: Dictionary, efeito: Di
 				pilha.append({"t": "condicao", "etapa": 0, "alvo": alvo, "condicao": efeito.condicao, "anulado": false})
 		"ataque":
 			_efeito_ataque(t, p, carta, efeito)
+
+
+## Traz monstros novos para as casas livres mais próximas. Eles chegam sem cartas nem energia.
+func _invocar(p: Personagem, monstro: String, quantos: int) -> void:
+	var custos := mapa.custos_ate(p.pos)
+	var casas := custos.keys().filter(func(casa: Vector2i) -> bool: return em(casa) == null)
+	casas.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return custos[a] < custos[b] if custos[a] != custos[b] else a < b)
+	for casa: Vector2i in casas.slice(0, quantos):
+		var iguais := personagens.filter(func(outro: Personagem) -> bool: return outro.monstro == monstro).size()
+		var novo := Personagem.criar(MonstrosDB.config(monstro, "%s %d" % [MonstrosDB.nome(monstro), iguais + 1]))
+		novo.indice = personagens.size()
+		novo.time = p.time
+		novo.pos = casa
+		_embaralhar(novo.baralho)
+		personagens.append(novo)
+		_evento("invocar", {"p": p, "novo": novo})
+		_log("%s atendeu ao chamado de %s." % [novo.nome, p.nome])
 
 
 func _empurrao(p: Personagem, alvo: Personagem, casas: int) -> void:
@@ -1381,7 +1410,7 @@ func _multiplicador(t: Dictionary) -> int:
 ## Calcula sem alterar nada, então também serve de previsão para a interface.
 func calcular_dano(t: Dictionary) -> Array[Dictionary]:
 	var p: Personagem = t.atacante
-	var total: int = t.base * _multiplicador(t) + t.bonus + t.transpassar + p.soma("dano_causado", turno)
+	var total: int = t.base * _multiplicador(t) + t.bonus + t.transpassar + p.soma("dano_causado", turno) + p.soma("rosnado", turno)
 	total = maxi(0, total)
 	var alvos: Array[Personagem] = [t.alvo]
 	if t.transpassar > 0:
@@ -1563,7 +1592,7 @@ func _efeitos_fim_turno(p: Personagem) -> void:
 # --- Baralho ---
 
 func _comprar_ate(p: Personagem, quantidade: int) -> void:
-	while p.mao.size() < quantidade:
+	while p.mao_ocupada() < quantidade:
 		if not _comprar(p):
 			return
 

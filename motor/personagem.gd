@@ -15,6 +15,8 @@ var baralho: Array[String] = []
 var mao: Array[String] = []
 var descarte: Array[String] = []
 var melhorias: Array[String] = []
+## Cartas de uso único já jogadas: saíram do jogo.
+var gastas: Array[String] = []
 
 ## Só dos monstros: ficha em MonstrosDB e valores que substituem os dos personagens.
 var monstro := ""
@@ -150,11 +152,17 @@ func clonar() -> Personagem:
 	n.mao = mao.duplicate()
 	n.descarte = descarte.duplicate()
 	n.melhorias = melhorias.duplicate()
+	n.gastas = gastas.duplicate()
 	n.temps = temps.duplicate()
 	n.condicoes = condicoes.duplicate()
 	n.modos_usados = modos_usados.duplicate()
 	n.acumulos = acumulos.duplicate()
 	return n
+
+
+## Cartas na mão que contam para o tamanho dela. As de uso único não ocupam lugar.
+func mao_ocupada() -> int:
+	return mao.filter(func(id: String) -> bool: return not Cartas.obter(id).get("unica", false)).size()
 
 
 func vivo() -> bool:
