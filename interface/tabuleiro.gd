@@ -7,6 +7,8 @@ signal casa_clicada(casa: Vector2i)
 signal casa_apontada(casa: Vector2i)
 
 const FORA := Vector2i(-1, -1)
+## Faixa da tela ocupada pela placa do turno.
+const TOPO_LIVRE := 42.0
 const BRILHO_CASA := "shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled;
 uniform vec4 cor : source_color;
@@ -47,6 +49,17 @@ var _giro := 0.0
 var _inclinacao := 0.78
 var _distancia := 19.4
 var _tremor := 0.0
+## Aproximação da câmera durante um golpe: lugar, fração da distância normal e quanto já chegou (0 a 1).
+var _foco := Vector3.ZERO
+var _lente := 1.0
+var _focado := 0.0
+var _focando := false
+
+## Personagem sob o cursor, no campo ou no painel.
+var realcado: Personagem
+## Dano previsto da jogada que está sendo mirada: Personagem -> dano.
+var previsoes := {}
+static var _icones := {}
 
 
 func _init() -> void:
@@ -172,7 +185,6 @@ func _criar_boneco(p: Personagem, classe: String) -> void:
 		base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-## Fotografa um boneco igual, em um mundo à parte, para o painel do personagem.
 ## Um monstro invocado entra em cena, na casa em que o motor o pôs.
 func _chegar(p: Personagem) -> void:
 	_criar_boneco(p, "soldado")
@@ -185,6 +197,7 @@ func _chegar(p: Personagem) -> void:
 	await peca.escalar(1.0)
 
 
+## Fotografa um boneco igual, em um mundo à parte, para o painel do personagem.
 func _retratar(boneco: Boneco) -> void:
 	var foto: Array = Monstro.FOTO.get(boneco.p.monstro, [Vector3(0, 1.12 if boneco.classe == "mago" else 1.05, 0), 1.0])
 	var estudio := estudio_de(boneco.p, boneco.classe, Vector2i(160, 192), foto[0], foto[1])
@@ -244,9 +257,14 @@ func chao(casa: Vector2i) -> Vector3:
 	return ponto(casa) + Vector3.UP * (0.07 if mapa.pontes.has(casa) else {"agua": -0.2, "pantano": -0.08}.get(mapa.terreno(casa), 0.0) as float)
 
 
-## Nome e efeito do terreno, ao parar o cursor sobre a casa.
+## Quem está na casa e o que o afeta, ou o nome e o efeito do terreno.
 func _get_tooltip(lugar: Vector2) -> String:
-	var casa := FORA if mapa == null or _vitrine else casa_em(lugar)
+	# Ao mirar, a dica cobriria o alvo.
+	var casa := FORA if mapa == null or _vitrine or prefere_pecas or not previsoes.is_empty() else casa_em(lugar)
+	for peca in _pecas:
+		if casa != FORA and not peca.caida and peca.p.pos == casa:
+			var linhas: Array = ["%s: %d de %d de vida" % [peca.p.nome, peca.p.vida, peca.p.vida_max]]
+			return "\n".join(linhas + peca.estados.map(func(e: Dictionary) -> String: return e.texto))
 	var tipo := "" if casa == FORA else mapa.terreno(casa)
 	return "" if tipo == "" else "%s: %s" % [MapasDB.TERRENOS[tipo].nome, MapasDB.TERRENOS[tipo].texto]
 
@@ -283,6 +301,31 @@ func casa_em(lugar: Vector2) -> Vector2i:
 	return casa if mapa.dentro(casa) else FORA
 
 
+## Aproxima a câmera de um ou mais pontos até soltar_foco.
+func focar(pontos: Array) -> void:
+	if _vitrine:
+		return
+	var meio := Vector3.ZERO
+	for ponto_: Vector3 in pontos:
+		meio += Vector3(ponto_.x, 0, ponto_.z) / pontos.size()
+	var espalhado := 0.0
+	for ponto_: Vector3 in pontos:
+		espalhado = maxf(espalhado, ponto_.distance_to(meio))
+	_foco = meio
+	_lente = clampf(0.48 + 0.08 * espalhado, 0.5, 0.95)
+	_focando = true
+
+
+func soltar_foco() -> void:
+	_focando = false
+
+
+## Segura o tempo por um instante. Conta em tempo real e sempre volta ao normal.
+func _prender(tempo: float, ritmo := 0.04) -> void:
+	Engine.time_scale = ritmo
+	get_tree().create_timer(tempo / velocidade, true, false, true).timeout.connect(func() -> void: Engine.time_scale = 1.0)
+
+
 func _mover_camera() -> void:
 	var altura := 0.0
 	if _vitrine:
@@ -292,10 +335,13 @@ func _mover_camera() -> void:
 		altura = 0.55
 	var frente := Vector3(sin(_giro) * cos(_inclinacao), sin(_inclinacao), cos(_giro) * cos(_inclinacao))
 	var alvo := Vector3(0.5, altura, 0.5) if _vitrine else Vector3.ZERO
-	_camera.position = alvo + frente * _distancia
+	var perto := smoothstep(0.0, 1.0, _focado)
+	var distancia := _distancia * lerpf(1.0, _lente, perto)
+	alvo = alvo.lerp(_foco, perto * 0.85)
+	_camera.position = alvo + frente * distancia
 	_camera.look_at(alvo)
 	# Sobe o tabuleiro na tela, para a mão de cartas caber embaixo.
-	_camera.v_offset = -_distancia * (0.0 if _vitrine else 0.082)
+	_camera.v_offset = -distancia * (0.0 if _vitrine else 0.082)
 	_camera.h_offset = 0.0
 	if _tremor > 0.001:
 		_camera.h_offset += randf_range(-1, 1) * _tremor
@@ -307,7 +353,10 @@ func _process(delta: float) -> void:
 		return
 	_tempo += delta
 	_tremor = lerpf(_tremor, 0.0, minf(1.0, delta * 9 * velocidade))
+	_focado = move_toward(_focado, 1.0 if _focando else 0.0, delta * (4.5 if _focando else 3.2) * velocidade)
 	_mover_camera()
+	for p in _pecas:
+		p.rastro = maxf(p.vida, p.rastro - (0.0 if _focando else delta * velocidade * maxf(6.0, (p.rastro - p.vida) * 5.0)))
 	var peca := peca_de(ativo) if ativo != null else null
 	_anel.visible = peca != null and not peca.caida
 	if _anel.visible:
@@ -363,28 +412,133 @@ func atualizar_marcas() -> void:
 
 ## Corrige qualquer diferença entre a animação e o estado do motor.
 func sincronizar(turno: int) -> void:
+	soltar_foco()
 	for peca in _pecas:
 		if peca.caida:
 			continue
 		peca.position = chao(peca.p.pos)
 		peca.vida = peca.p.vida
+		peca.estados = estados_de(peca.p, turno)
 		peca.mostrar_condicoes(peca.p.condicoes.keys().filter(func(c: String) -> bool: return peca.p.com_condicao(c, turno)))
 
 
 func _draw() -> void:
 	if _vitrine or mapa == null:
 		return
+	# De baixo para cima na tela: quem está atrás sobe a barra se ela for cobrir outra.
+	var lugares: Array = []
 	for peca in _pecas:
-		if peca.caida:
-			continue
-		var centro := na_tela(peca.topo()) - Vector2(0, 16)
-		var barra := Rect2(centro - Vector2(31, 4), Vector2(62, 8))
-		draw_rect(barra.grow(2), Color(0, 0, 0, 0.75))
-		draw_rect(Rect2(barra.position, Vector2(barra.size.x * peca.vida / peca.p.vida_max, barra.size.y)), Estilo.cor_vida(peca.vida / peca.p.vida_max))
-		draw_rect(barra.grow(2), Estilo.TIMES[peca.p.time], false, 1.5)
+		if not peca.caida:
+			lugares.append([na_tela(peca.topo()) - Vector2(0, 18), peca])
+	lugares.sort_custom(func(a: Array, b: Array) -> bool: return a[0].y > b[0].y)
+	var ocupados: Array[Rect2] = []
+	for par: Array in lugares:
+		var peca: Boneco = par[1]
+		var alto := 16.0 + (21.0 if not peca.estados.is_empty() else 0.0) + (17.0 if peca.p == realcado else 0.0)
+		var caixa := Rect2(par[0] - Vector2(36, alto - 8), Vector2(72, alto + 3))
+		var novo := _lugar_livre(caixa, ocupados)
+		ocupados.append(Rect2(caixa.position + novo, caixa.size))
+		peca.desvio = peca.desvio.lerp(novo, 0.25)
+		if peca.desvio.length() > 12:
+			draw_line(par[0], par[0] + peca.desvio, Color(Estilo.TIMES[peca.p.time], 0.8), 1.5)
+	for par: Array in lugares:
+		_desenhar_barra(par[1], par[0] + par[1].desvio)
+	# Por último, para nenhuma barra cobrir a previsão.
+	for par: Array in lugares:
+		var dano: int = previsoes.get(par[1].p, 0)
+		if dano > 0:
+			var cai: bool = dano >= par[1].p.vida
+			var conteudo := "−%d%s" % [dano, " derruba!" if cai else ""]
+			var largo := Estilo.fonte_numero().get_string_size(conteudo, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+			_escrever(Estilo.fonte_numero(), par[0] + par[1].desvio + Vector2(40 + largo / 2, 8), conteudo, 22, Color("ffd24a") if cai else Color("ff8a72"))
 
 
-func texto(posicao: Vector3, conteudo: String, cor: Color, tamanho := 24) -> void:
+## Sobe a caixa até não cobrir nenhuma outra. Sem espaço em cima, tenta o mesmo mais para os lados.
+func _lugar_livre(caixa: Rect2, ocupados: Array[Rect2]) -> Vector2:
+	for lado: float in [0.0, 76.0, -76.0, 152.0, -152.0]:
+		var teste := Rect2(caixa.position + Vector2(lado, maxf(0.0, TOPO_LIVRE - caixa.position.y)), caixa.size)
+		var livre := false
+		while not livre:
+			livre = true
+			for outra in ocupados:
+				if teste.intersects(outra):
+					teste.position.y = outra.position.y - teste.size.y - 0.5
+					livre = false
+		if teste.position.y >= TOPO_LIVRE:
+			return teste.position - caixa.position
+	return Vector2.ZERO
+
+
+func _desenhar_barra(peca: Boneco, centro: Vector2) -> void:
+	var fonte := Estilo.fonte_numero()
+	var barra := Rect2(centro - Vector2(32, 6), Vector2(64, 12))
+	var maximo := float(peca.p.vida_max)
+	var cheia := func(valor: float) -> Rect2: return Rect2(barra.position, Vector2(barra.size.x * clampf(valor / maximo, 0.0, 1.0), barra.size.y))
+	draw_rect(barra.grow(2), Color(0.05, 0.03, 0.02, 0.85))
+	draw_rect(cheia.call(peca.rastro), Color("ffe9c4"))
+	draw_rect(cheia.call(peca.vida), Estilo.cor_vida(peca.vida / maximo).darkened(0.12))
+	var dano: int = previsoes.get(peca.p, 0)
+	if dano > 0:
+		var resta := maxf(0.0, peca.vida - dano)
+		var perda: Rect2 = cheia.call(peca.vida)
+		perda.position.x += barra.size.x * resta / maximo
+		perda.size.x -= barra.size.x * resta / maximo
+		draw_rect(perda, Color(1, 0.25, 0.15, 0.65 + 0.35 * sin(_tempo * 7)))
+	var realce := peca.p == realcado
+	draw_rect(barra.grow(2), Estilo.DESTAQUE if realce else Estilo.TIMES[peca.p.time], false, 2.5 if realce else 1.5)
+	_escrever(fonte, centro + Vector2(0, 4.5), str(roundi(peca.vida)), 13, Color.WHITE)
+	var topo := centro.y - 11.0
+	if not peca.estados.is_empty():
+		var largura := 21.0 * peca.estados.size()
+		for i in peca.estados.size():
+			var e: Dictionary = peca.estados[i]
+			var lugar := Rect2(centro.x - largura / 2 + 21 * i, topo - 18, 20, 20)
+			draw_texture_rect(_icone(e.id), lugar, false)
+			if e.valor != 0:
+				_escrever(fonte, lugar.position + Vector2(15, 21), str(e.valor), 12, Color.WHITE)
+		topo -= 21
+	if realce:
+		_escrever(Estilo.fonte_titulo(), Vector2(centro.x, topo - 2), peca.p.nome, 15, Estilo.DESTAQUE)
+
+
+## Texto centralizado com contorno.
+func _escrever(fonte: Font, base: Vector2, conteudo: String, tamanho: int, cor: Color) -> void:
+	var lugar := base - Vector2(fonte.get_string_size(conteudo, HORIZONTAL_ALIGNMENT_LEFT, -1, tamanho).x / 2, 0)
+	draw_string_outline(fonte, lugar, conteudo, HORIZONTAL_ALIGNMENT_LEFT, -1, tamanho, 5, Color(0, 0, 0, 0.9))
+	draw_string(fonte, lugar, conteudo, HORIZONTAL_ALIGNMENT_LEFT, -1, tamanho, cor)
+
+
+static func _icone(id: String) -> Texture2D:
+	if not _icones.has(id):
+		_icones[id] = load("res://arte/estados/%s.svg" % id)
+	return _icones[id]
+
+
+## O que afeta o personagem neste turno, na ordem dos ícones.
+static func estados_de(p: Personagem, turno: int) -> Array:
+	var lista: Array = []
+	for par: Array in [["atordoado", "Atordoado: não faz mais nada neste turno."], ["enraizado", "Enraizado: não pode se mover."],
+			["lento", "Lento: −2 de movimento."], ["envenenado", "Envenenado: perde vida no final do turno."]]:
+		if p.com_condicao(par[0], turno):
+			lista.append({"id": par[0], "valor": 0, "texto": par[1]})
+	var ataque := p.soma("dano_causado", turno) + p.soma("rosnado", turno) + p.vinganca + (2 if p.furioso else 0)
+	var protecao := p.soma("reducao", turno) + p.soma("reducao_fisica", turno) + p.soma("aparar", turno)
+	for par: Array in [["ataque", ataque, "Causa %+d de dano."], ["exposto", p.soma("exposto", turno), "Exposto: recebe %+d de dano dos ataques."],
+			["protegido", protecao, "Protegido: reduz %d de dano de certos ataques."], ["movimento", p.soma("movimento", turno), "%+d de movimento."]]:
+		if par[1] != 0:
+			lista.append({"id": par[0], "valor": par[1], "texto": par[2] % par[1]})
+	if p.soma("forca_interior", turno) > 0:
+		lista.append({"id": "ataque", "valor": p.soma("forca_interior", turno), "texto": "Força Interior: %+d de dano no próximo golpe com arma." % p.soma("forca_interior", turno)})
+	if p.soma("emboscada", turno) > 0:
+		lista.append({"id": "emboscada", "valor": 0, "texto": "De emboscada: ataca quem entrar no alcance."})
+	if p.soma("sem_forca", turno) > 0:
+		lista.append({"id": "bloqueado", "valor": 0, "texto": "Não pode pagar custos de Força."})
+	if p.soma("nao_ataca", turno) > 0:
+		lista.append({"id": "bloqueado", "valor": 0, "texto": "Não pode atacar neste turno."})
+	return lista
+
+
+func texto(posicao: Vector3, conteudo: String, cor: Color, tamanho := 24, lado := 0.0) -> void:
 	var l := Estilo.rotulo(conteudo, tamanho, cor)
 	l.add_theme_constant_override("outline_size", 8)
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
@@ -392,7 +546,7 @@ func texto(posicao: Vector3, conteudo: String, cor: Color, tamanho := 24) -> voi
 	add_child(l)
 	l.reset_size()
 	l.pivot_offset = l.size / 2
-	l.position = na_tela(posicao) - l.size / 2 - Vector2(0, 30)
+	l.position = na_tela(posicao) - l.size / 2 - Vector2(-lado, 30 + tamanho * 0.5)
 	l.scale = Vector2.ONE * 0.4
 	var t := l.create_tween().set_speed_scale(velocidade)
 	t.tween_property(l, "scale", Vector2.ONE * 1.15, 0.12).set_ease(Tween.EASE_OUT)
@@ -418,6 +572,8 @@ func _avisar_trilha(peca: Boneco) -> void:
 func tocar(e: Dictionary) -> void:
 	var peca := peca_de(e.p)
 	var pos := peca.position
+	if e.t in ["mover", "carta", "vigor", "teleporte", "invocar"]:
+		soltar_foco()
 	match e.t:
 		"mover":
 			for i in e.caminho.size():
@@ -467,11 +623,13 @@ func tocar(e: Dictionary) -> void:
 			Som.tocar("acerto_forte" if e.valor >= 8 else "acerto")
 			peca.mudar_vida(e.vida)
 			peca.tremer(0.05 + 0.012 * e.valor)
-			_tremor = minf(0.35, 0.02 * e.valor)
+			peca.piscar()
+			_prender(clampf(0.03 + 0.008 * e.valor, 0.04, 0.12))
+			_tremor = minf(0.35, 0.02 * e.valor) * (0.6 if _focando else 1.0)
 			_efeitos.clarao(peca.meio(), Color("ff6a4a"), 1.2 + 0.08 * e.valor)
 			_efeitos.faiscas(peca.meio(), Color("ff8a4a"), 12 + 3 * e.valor, 3.0 + 0.15 * e.valor)
-			texto(peca.topo(), "−%d" % e.valor, Color("ff7a66"), mini(44, 24 + e.valor))
-			await _pausa(0.45)
+			texto(peca.topo(), "−%d" % e.valor, Color("ff6a50"), clampi(38 + 2 * e.valor, 40, 68), 62)
+			await _pausa(0.4)
 		"cura":
 			Som.tocar("cura", 0.02)
 			peca.mudar_vida(e.vida)
@@ -582,18 +740,26 @@ func tocar(e: Dictionary) -> void:
 			await _pausa(0.45)
 		"queda":
 			Som.tocar("queda", 0.02)
+			focar([pos])
+			_prender(0.22, 0.3)
+			peca.estados = []
 			_efeitos.onda(pos, Estilo.TIMES[e.p.time], 1.8, 0.7)
+			create_tween().set_speed_scale(velocidade).tween_callback(func() -> void:
+				_tremor = 0.12
+				_efeitos.poeira(pos, 36)).set_delay(0.5)
 			await peca.tombar()
+			soltar_foco()
 
 
 func _golpe(e: Dictionary, peca: Boneco, alvo: Boneco) -> void:
+	focar([peca.position, alvo.position])
 	match e.forma:
 		"corpo":
 			var com_escudo := _carta == "golpear_escudo"
 			_carta = ""
 			Som.tocar("pesada" if com_escudo or peca.p.arma in ["martelo", "machado", "clava", "cutelo"] else "mordida" if peca.p.arma in ["presas", "presas_alfa", "garras_dragao"] else "espada")
 			await peca.investir(alvo.position, com_escudo)
-			_efeitos.corte(peca.meio(), alvo.meio(), Color("e8eef6"))
+			_efeitos.golpe("escudo" if com_escudo else peca.p.arma, peca.meio(), alvo.meio())
 		"projetil":
 			var pedra := _carta == "arremessar_pedra"
 			_carta = ""
@@ -623,6 +789,7 @@ func _soltar_area() -> void:
 	var origem := peca_de(e.p)
 	origem.disparar(true)
 	_tremor = 0.15
+	focar(e.casas.map(func(casa: Vector2i) -> Vector3: return ponto(casa)))
 	if Cartas.obter(e.id).alvo == "direcao":
 		var fim := ponto(e.casas.back())
 		var cor: Color = Cartas.obter(e.id).get("cor_efeito", Color("9a7bff"))

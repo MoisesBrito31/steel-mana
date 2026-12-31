@@ -581,11 +581,31 @@ func _atualizar_painel(lado: int) -> void:
 		_mostrar_itens(_paineis[lado], ativo, Vector2(46, 27))
 
 
+## Destaca o mesmo personagem no campo e no painel.
+func _realcar(p: Personagem) -> void:
+	_tabuleiro.realcado = p
+	for lado in 2:
+		for linha in _paineis[lado].get_children():
+			linha.queue_redraw()
+
+
+## A linha do painel conversa com o boneco: passar o mouse em um destaca o outro.
+func _ligar_realce(linha: Control, p: Personagem) -> void:
+	linha.mouse_entered.connect(_realcar.bind(p))
+	linha.mouse_exited.connect(func() -> void:
+		if _tabuleiro.realcado == p:
+			_realcar(null))
+	linha.draw.connect(func() -> void:
+		if _tabuleiro.realcado == p:
+			linha.draw_style_box(Estilo.caixa(Color(Estilo.DESTAQUE, 0.18), Estilo.DESTAQUE, 1, 0, 4), Rect2(Vector2.ZERO, linha.size).grow(3)))
+
+
 ## Versão curta do painel, para caber um grupo inteiro.
 func _mostrar_resumido(painel: VBoxContainer, p: Personagem, curto := false) -> void:
 	var linha := HBoxContainer.new()
 	linha.add_theme_constant_override("separation", 8)
 	linha.tooltip_text = _texto_resumido(p)
+	_ligar_realce(linha, p)
 	linha.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			_selecionar(p))
@@ -648,6 +668,7 @@ func _mostrar_personagem(painel: VBoxContainer, p: Personagem) -> void:
 	var cabeca := HBoxContainer.new()
 	cabeca.add_theme_constant_override("separation", 10)
 	painel.add_child(cabeca)
+	_ligar_realce(cabeca, p)
 	var peca := _tabuleiro.peca_de(p)
 	var moldura := PanelContainer.new()
 	moldura.add_theme_stylebox_override("panel", Estilo.caixa(Color("c8ab78"), Estilo.TIMES[p.time], 3, 2, 2))
@@ -1058,7 +1079,8 @@ func _unhandled_key_input(e: InputEvent) -> void:
 			_selecionar(grupo[e.keycode - KEY_1])
 
 
-func _ao_apontar_casa(_casa: Vector2i) -> void:
+func _ao_apontar_casa(casa: Vector2i) -> void:
+	_realcar(null if casa == Tabuleiro.FORA else combate.em(casa))
 	_atualizar_destaques()
 	if modo == Modo.MOVER:
 		_dica.text = _texto_mover()
@@ -1095,6 +1117,12 @@ func _atualizar_destaques() -> void:
 		var foco: Vector2i = rascunho.get("casa", _tabuleiro.apontada)
 		if foco in alvos:
 			_tabuleiro.area = [foco] as Array[Vector2i] if rascunho.acao == "atacar" else combate.area_carta(ativo, ativo.mao[rascunho.i], foco)
+	_tabuleiro.previsoes.clear()
+	if modo in [Modo.ALVO, Modo.CONFIRMAR] and not _tabuleiro.area.is_empty():
+		var danos := combate.prever(rascunho.merged({"casa": rascunho.get("casa", _tabuleiro.apontada)}))
+		for indice: int in danos:
+			if indice < combate.personagens.size():
+				_tabuleiro.previsoes[combate.personagens[indice]] = danos[indice]
 	_tabuleiro.prefere_pecas = modo in [Modo.ALVO, Modo.CONFIRMAR] and (rascunho.acao == "atacar" or Cartas.obter(ativo.mao[rascunho.i]).get("alvo", "") == "inimigo")
 	_tabuleiro.atualizar_marcas()
 

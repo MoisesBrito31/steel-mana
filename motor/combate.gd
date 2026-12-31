@@ -97,6 +97,26 @@ func clonar(visao: int, semente: int) -> Combate:
 	return n
 
 
+## Dano que a jogada causaria se ninguém reagisse: índice do personagem -> dano.
+## Resolve a jogada em uma cópia, então segue as mesmas regras do combate.
+func prever(comando: Dictionary) -> Dictionary:
+	var copia := clonar(quem_decide(), 0)
+	var danos := {}
+	copia.ocorreu.connect(func(e: Dictionary) -> void:
+		if e.t == "dano" and not copia.pilha.any(func(t: Dictionary) -> bool: return t.t == "fim_turno"):
+			danos[e.p.indice] = danos.get(e.p.indice, 0) + e.valor)
+	if copia.executar(comando) != "":
+		return {}
+	while not copia.pilha.is_empty() and not copia.acabou:
+		if copia.em_escolha():
+			copia.executar({"acao": "escolher", "i": 0})
+		elif copia.em_descarte():
+			copia.executar({"acao": "descartar", "cartas": []})
+		else:
+			copia.executar({"acao": "passar"})
+	return danos
+
+
 ## Copia uma tarefa da pilha preservando as referências entre tarefas.
 func _copiar(valor: Variant, n: Combate, feitos: Array) -> Variant:
 	if valor is Personagem:

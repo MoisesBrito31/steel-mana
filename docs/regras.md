@@ -480,6 +480,8 @@ São controlados sempre pela IA e seguem as mesmas regras dos personagens: baral
 
 Uma explosão pode derrubar outro corrompido, que explode também. Se ela levar os últimos dos dois lados, é empate.
 
+**Na tela:** ao mirar, cada alvo mostra o dano previsto, se ninguém reagir. Os ícones sobre o boneco mostram bônus e condições do turno, e o cursor sobre ele explica cada um. O painel e o campo destacam o mesmo personagem.
+
 **Invocação:** os monstros invocados ocupam as casas livres mais próximas de quem os chamou e entram no time dele. Chegam sem cartas nem energia: podem se mover no mesmo turno e compram a mão no turno seguinte. Para vencer, é preciso derrubá-los também. Na campanha, não deixam espólio.
 
 **Cartas de uso único:** o Uivo Ancestral já começa na mão, não ocupa o lugar de outra carta e sai do jogo depois de usado.

@@ -9,6 +9,12 @@ var classe := "soldado"
 var altura := 1.32
 ## Vida mostrada na barra. Muda junto com a animação do golpe.
 var vida := 0.0
+## Parte da barra que acabou de ser perdida: some um pouco depois.
+var rastro := 0.0
+## Ícones sobre o boneco: {id, valor, texto}.
+var estados: Array = []
+## Quanto a barra saiu do lugar para não cobrir outra.
+var desvio := Vector2.ZERO
 var caida := false
 var retrato: Texture2D
 
@@ -39,6 +45,7 @@ static func criar(personagem: Personagem, tipo: String) -> Boneco:
 	b.p = personagem
 	b.classe = tipo
 	b.vida = personagem.vida
+	b.rastro = b.vida
 	b._montar()
 	return b
 
@@ -445,6 +452,23 @@ func tremer(forca := 0.12) -> void:
 	t.tween_property(_corpo, "position", Vector3.ZERO, 0.22).set_trans(Tween.TRANS_SINE)
 
 
+## O corpo todo acende por um instante ao ser atingido.
+func piscar(cor := Color.WHITE) -> void:
+	var brilho := StandardMaterial3D.new()
+	brilho.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	brilho.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	brilho.albedo_color = Color(cor, 0.42)
+	var malhas := _corpo.find_children("*", "MeshInstance3D", true, false)
+	for m: MeshInstance3D in malhas:
+		m.material_overlay = brilho
+	var t := _tween()
+	t.tween_property(brilho, "albedo_color:a", 0.0, 0.16).set_delay(0.03)
+	t.tween_callback(func() -> void:
+		for m: Variant in malhas:
+			if is_instance_valid(m) and m.material_overlay == brilho:
+				m.material_overlay = null)
+
+
 func esquivar(origem: Vector3) -> void:
 	olhar(origem)
 	_ir_para({"tronco": 0.45, "giro": 0.5}, 0.09)
@@ -496,12 +520,12 @@ func mudar_vida(valor: int) -> void:
 	_tween().tween_property(self, "vida", float(valor), 0.3).set_trans(Tween.TRANS_SINE)
 
 
-## Encolhe ou cresce, para o teleporte.
 ## Some de vista até ser chamado por escalar(1).
 func encolher() -> void:
 	_corpo.scale = Vector3.ONE * 0.01
 
 
+## Encolhe ou cresce, para o teleporte.
 func escalar(valor: float) -> void:
 	var t := _tween()
 	t.tween_property(_corpo, "scale", Vector3(valor, 1.0 if valor == 1.0 else 1.8, valor).max(Vector3.ONE * 0.01), 0.16)

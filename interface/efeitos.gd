@@ -131,7 +131,7 @@ func cupula(pos: Vector3, cor: Color, tempo := 0.7) -> void:
 
 
 ## Rastro em meia-lua do golpe corpo a corpo.
-func corte(de: Vector3, ate: Vector3, cor := Color("ff9a3d")) -> void:
+func corte(de: Vector3, ate: Vector3, cor := Color("ff9a3d"), tamanho := 1.0) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	for i in 21:
@@ -146,11 +146,83 @@ func corte(de: Vector3, ate: Vector3, cor := Color("ff9a3d")) -> void:
 	var d := ate - de
 	var m := _forma(st.commit(), material, ate - d.normalized() * 0.55 + Vector3.UP * 0.25)
 	material.no_depth_test = true
+	m.scale = Vector3.ONE * tamanho
 	m.rotation = Vector3(0.45, atan2(-d.z, d.x) + 0.9, 0)
 	var t := _tween().set_parallel()
 	t.tween_property(m, "rotation:y", m.rotation.y - 1.5, 0.28).set_ease(Tween.EASE_OUT)
 	t.tween_property(material, "albedo_color:a", 0.0, 0.36).set_ease(Tween.EASE_IN)
 	t.chain().tween_callback(m.queue_free)
+
+
+## Escolhe o rastro pelo tipo da arma.
+func golpe(arma: String, de: Vector3, ate: Vector3) -> void:
+	match arma:
+		"martelo", "clava", "escudo":
+			esmagar(ate)
+		"lanca", "adaga", "lanca_goblin":
+			estocada(de, ate)
+		"presas", "presas_alfa":
+			mordida(ate)
+		"garras_dragao":
+			for i in 3:
+				corte(de + Vector3.UP * (0.22 * i - 0.22), ate + Vector3.UP * (0.22 * i - 0.22), Color("ff9a5a"))
+		"machado", "cutelo":
+			corte(de, ate, Color("ffb46a"), 1.35)
+		_:
+			corte(de, ate, Color("e8eef6"), 1.1)
+
+
+## Pancada: poeira rente ao chão e duas ondas de choque.
+func esmagar(pos: Vector3) -> void:
+	var chao := Vector3(pos.x, 0.0, pos.z)
+	onda(chao, Color("ffe2b0"), 1.7, 0.4)
+	onda(chao, Color("b08a5c"), 1.1, 0.55)
+	clarao(pos, Color("ffd9a0"), 2.0, 0.2)
+	poeira(chao, 34)
+
+
+func poeira(chao: Vector3, quantidade := 24) -> void:
+	faiscas(chao + Vector3.UP * 0.12, Color("a89070"), quantidade, 2.8, false, 0.55)
+
+
+## Perfuração: um risco fino que atravessa o alvo.
+func estocada(de: Vector3, ate: Vector3) -> void:
+	var d := (ate - de).normalized()
+	var fim := ate + d * 0.55
+	var material := luz(Color(1.6, 1.6, 1.7))
+	material.no_depth_test = true
+	var comprido := de.distance_to(fim)
+	var m := _forma(Modelos.cone(0.075, 0.004, comprido, 8), material, (de + fim) / 2)
+	m.basis = Basis(Quaternion(Vector3.UP, d))
+	var t := _tween().set_parallel()
+	t.tween_property(m, "scale", Vector3(0.05, 1, 0.05), 0.24).set_ease(Tween.EASE_IN)
+	t.tween_property(material, "albedo_color:a", 0.0, 0.26).set_ease(Tween.EASE_IN)
+	t.chain().tween_callback(m.queue_free)
+	clarao(ate, Color("dfe8ff"), 1.3, 0.2)
+
+
+## Mordida: duas fileiras de dentes que se fecham sobre o alvo.
+func mordida(pos: Vector3) -> void:
+	var no := Node3D.new()
+	add_child(no)
+	no.position = pos
+	var camera := get_viewport().get_camera_3d()
+	if camera != null:
+		no.rotation = camera.global_rotation
+	var material := luz(Color("fff1d0"))
+	material.no_depth_test = true
+	var t := _tween().set_parallel()
+	for lado: float in [-1.0, 1.0]:
+		var fileira := Node3D.new()
+		no.add_child(fileira)
+		fileira.position.y = 0.62 * lado
+		for i in 5:
+			var alto := 0.34 if i in [1, 3] else 0.22
+			var dente := Modelos.malha(fileira, Modelos.cone(0.07, 0.002, alto, 6), material, Vector3(0.17 * (i - 2), -0.05 * absf(i - 2) * lado, 0), Vector3(PI if lado > 0 else 0.0, 0, 0))
+			dente.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		t.tween_property(fileira, "position:y", 0.13 * lado, 0.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t.tween_property(material, "albedo_color:a", 0.0, 0.2).set_delay(0.18)
+	t.chain().tween_callback(no.queue_free)
 
 
 ## pedra: rocha arremessada, em arco mais alto.

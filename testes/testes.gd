@@ -1699,6 +1699,21 @@ func teste_monstros_variantes() -> void:
 	igual([c.acabou, c.vencedor], [true, Combate.EMPATE], "se a explosão leva o último herói, é empate")
 
 
+## A prévia usa uma cópia: acerta o dano e não mexe no combate.
+func teste_previa() -> void:
+	var c := cena_monstros(["lobo", "lobo"], [Vector2i(5, 5), Vector2i(9, 9)])
+	c.prioridade = 1
+	var morder := {"acao": "atacar", "p": 1, "modo": 0, "x": 0, "casa": Vector2i(4, 5)}
+	c._temp(c.personagens[1], "rosnado", 2)
+	var antes := [c.personagens[0].vida, c.personagens[1].reserva.duplicate(), c.pilha.size()]
+	igual(c.prever(morder), {0: 5}, "3 + 2")
+	igual([c.personagens[0].vida, c.personagens[1].reserva, c.pilha.size()], antes, "a prévia não muda nada")
+	c.executar(morder)
+	resolver(c)
+	igual(antes[0] - c.personagens[0].vida, 5, "e o golpe de verdade causa o mesmo")
+	igual(c.prever({"acao": "atacar", "p": 0, "modo": 0, "x": 0, "casa": Vector2i(9, 9)}), {}, "sem alvo, sem prévia")
+
+
 func teste_alfa_anciao() -> void:
 	var c := cena_monstros(["alfa_anciao", "lobo", "ogro"], [Vector2i(8, 5), Vector2i(5, 5), Vector2i(9, 9)])
 	var alfa := c.personagens[1]
