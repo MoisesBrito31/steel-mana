@@ -5,6 +5,8 @@ extends Control
 
 signal casa_clicada(casa: Vector2i)
 signal casa_apontada(casa: Vector2i)
+## Clique com o botão direito, sem arrastar.
+signal cancelada
 
 const FORA := Vector2i(-1, -1)
 ## Faixa da tela ocupada pela placa do turno.
@@ -21,6 +23,8 @@ void fragment() {
 
 ## Multiplica a velocidade das animações.
 static var velocidade := 1.0
+## Se a câmera chega perto nos golpes.
+static var aproximar := true
 
 var mapa: Mapa
 var destaques: Array[Vector2i] = []
@@ -46,6 +50,8 @@ var _vitrine := false
 var _tempo := 0.0
 
 var _giro := 0.0
+## Quanto o mouse andou com o botão direito apertado.
+var _arrastou := 0.0
 var _inclinacao := 0.78
 var _distancia := 19.4
 var _tremor := 0.0
@@ -303,7 +309,7 @@ func casa_em(lugar: Vector2) -> Vector2i:
 
 ## Aproxima a câmera de um ou mais pontos até soltar_foco.
 func focar(pontos: Array) -> void:
-	if _vitrine:
+	if _vitrine or not aproximar:
 		return
 	var meio := Vector3.ZERO
 	for ponto_: Vector3 in pontos:
@@ -387,9 +393,15 @@ func _gui_input(e: InputEvent) -> void:
 		return
 	if e is InputEventMouseMotion:
 		if e.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+			_arrastou += e.relative.length()
 			_giro = clampf(_giro - e.relative.x * 0.005, -0.9, 0.9)
 			_inclinacao = clampf(_inclinacao + e.relative.y * 0.004, 0.6, 1.35)
 		_apontar(casa_em(e.position))
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_RIGHT:
+		if e.pressed:
+			_arrastou = 0.0
+		elif _arrastou < 6.0:
+			cancelada.emit()
 	elif e is InputEventMouseButton and e.pressed:
 		match e.button_index:
 			MOUSE_BUTTON_LEFT:

@@ -379,10 +379,12 @@ O estilo é fantasia medieval. O tabuleiro é um campo de batalha 3D com a grade
 
 - **Jogar carta:** arraste até o alvo, ou até o tabuleiro se ela não tiver alvo. Clicar também funciona e pede confirmação.
 - **Mover:** clique no seu personagem e depois na casa.
-- **Atacar:** clique em um inimigo no alcance da arma.
-- **Câmera:** botão direito gira, roda do mouse aproxima.
-- **Esc** cancela a jogada em preparação.
-- **Som:** o botão no canto superior direito ajusta os efeitos e a música.
+- **Atacar:** clique em um inimigo no alcance da arma e, com o dano previsto à vista, clique nele de novo para confirmar.
+- **Jogar vigor:** o botão joga de uma vez todas as cartas de vigor do personagem selecionado.
+- **Teclas:** V joga o vigor, M move, A ataca, Espaço aciona o botão dourado (confirmar, passar ou não responder), 1 a 3 trocam de personagem. No fim do turno, 1 a 3 escolhem o vigor passivo.
+- **Câmera:** arrastar com o botão direito gira, roda do mouse aproxima.
+- **Esc ou um clique com o botão direito** cancela a jogada em preparação.
+- **Opções:** o botão no canto superior direito ajusta os sons, a velocidade do combate e a aproximação da câmera nos golpes.
 
 O motor informa o que aconteceu, em ordem, e a interface anima. As animações não alteram as regras.
 

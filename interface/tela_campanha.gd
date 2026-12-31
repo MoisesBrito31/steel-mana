@@ -78,7 +78,7 @@ func _criar_topo() -> void:
 		campanha.passar_dia()
 		atualizar(), "Um dia a mais para curas, treinos e novos calabouços.")
 	linha.add_child(_passar)
-	linha.add_child(Estilo.botao("Som", func() -> void: ajustar_som.emit()))
+	linha.add_child(Estilo.botao("Opções", func() -> void: ajustar_som.emit()))
 	linha.add_child(Estilo.botao("Menu", _abrir_menu))
 
 

@@ -127,7 +127,7 @@ func _ready() -> void:
 	campanha_b.add_theme_font_size_override("font_size", 21)
 	base.add_child(campanha_b)
 	_mostrar_modo()
-	var som := Estilo.botao("Som", func() -> void: ajustar_som.emit())
+	var som := Estilo.botao("Opções", func() -> void: ajustar_som.emit())
 	add_child(som)
 	som.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
 	som.grow_horizontal = Control.GROW_DIRECTION_BEGIN

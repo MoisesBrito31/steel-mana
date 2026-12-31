@@ -2,6 +2,7 @@ class_name Som
 extends Node
 ## Efeitos sonoros, música e ambiente. Os arquivos ficam em arte/sons; um .ogg com o mesmo nome tem preferência.
 
+## Guarda também as outras opções do jogador.
 const ARQUIVO := "user://som.cfg"
 const CANAIS := ["Efeitos", "Musica"]
 
@@ -23,6 +24,8 @@ func _ready() -> void:
 	if config.load(ARQUIVO) == OK:
 		for canal: String in CANAIS:
 			volumes[canal] = clampf(float(config.get_value("volume", canal, volumes[canal])), 0.0, 1.0)
+		Tabuleiro.velocidade = clampf(float(config.get_value("combate", "velocidade", Tabuleiro.velocidade)), 0.5, 3.0)
+		Tabuleiro.aproximar = bool(config.get_value("combate", "aproximar", Tabuleiro.aproximar))
 	for canal: String in CANAIS:
 		_aplicar(canal)
 	for i in 14:
@@ -83,6 +86,8 @@ static func guardar() -> void:
 	var config := ConfigFile.new()
 	for canal: String in CANAIS:
 		config.set_value("volume", canal, volumes[canal])
+	config.set_value("combate", "velocidade", Tabuleiro.velocidade)
+	config.set_value("combate", "aproximar", Tabuleiro.aproximar)
 	config.save(ARQUIVO)
 
 
