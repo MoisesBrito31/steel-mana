@@ -76,6 +76,8 @@ func _criar_linha(g: Dictionary) -> Control:
 	if legivel:
 		textos.add_child(Estilo.rotulo("Dia %d, %d de ouro, %d %s, %d %s%s" % [g.dia, g.ouro, g.herois, "aventureiro" if g.herois == 1 else "aventureiros",
 			g.selados, "calabouço selado" if g.selados == 1 else "calabouços selados", ". Em expedição" if g.viajando else ""], 14))
+		if g.falida:
+			textos.add_child(Estilo.rotulo("Fim de jogo: a guilda faliu", 14, Color("ff9a86")))
 	textos.add_child(Estilo.rotulo("Jogada em " + _data(g.quando), 12, Estilo.APAGADO))
 	if _apagando == g.arquivo:
 		linha.add_child(Estilo.botao("Manter", func() -> void:
@@ -90,7 +92,7 @@ func _criar_linha(g: Dictionary) -> Control:
 			_apagando = g.arquivo
 			_mostrar()))
 		if legivel:
-			linha.add_child(Estilo.colorir(Estilo.botao("Continuar", func() -> void:
+			linha.add_child(Estilo.colorir(Estilo.botao("Ver o fim" if g.falida else "Continuar", func() -> void:
 				var c := Campanha.carregar(g.arquivo)
 				if c == null:
 					_erro.text = "Não foi possível abrir esta campanha."

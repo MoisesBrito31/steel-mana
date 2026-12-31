@@ -432,7 +432,9 @@ func _anunciar_turno(e: Dictionary) -> void:
 	t.tween_interval(0.9)
 	t.tween_property(faixa, "modulate:a", 0.0, 0.2)
 	await t.finished
-	faixa.queue_free()
+	# Desistir no meio do anúncio já leva a faixa embora.
+	if is_instance_valid(faixa):
+		faixa.queue_free()
 
 
 func _frase_do_turno(time: int) -> String:

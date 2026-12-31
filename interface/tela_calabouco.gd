@@ -79,12 +79,21 @@ func _criar_lateral() -> void:
 	rolagem.add_child(itens)
 	var voltar := Estilo.botao("Voltar para a cidade", func() -> void:
 		if not _travado:
-			_tela.perguntar("Voltar para a cidade?", "O grupo leva a mochila e a viagem dura 1 dia. Da próxima vez, o calabouço começa do primeiro andar.", [
+			_tela.perguntar("Voltar para a cidade?", "O grupo leva a mochila e a viagem dura 1 dia. Da próxima vez, o calabouço começa do primeiro andar." + _aviso_da_mochila(), [
 				["Voltar", func() -> void:
 					if _tela.fazer(_campanha.voltar(), "passo_1"):
 						_tela.atualizar()], ["Continuar aqui", func() -> void: pass]]))
 	voltar.custom_minimum_size.y = 44
 	coluna.add_child(voltar)
+
+
+func _aviso_da_mochila() -> String:
+	var cobica := _campanha.cobica()
+	if cobica == 2:
+		return "\n\nA mochila vale uma fortuna: se houver emboscada, os ladrões serão mais fortes."
+	if cobica == 1 and _campanha.de_pe().size() > 1:
+		return "\n\nA mochila já chama atenção: se houver emboscada, virá um ladrão a mais."
+	return ""
 
 
 func _criar_andares() -> void:

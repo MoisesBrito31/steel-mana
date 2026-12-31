@@ -155,6 +155,13 @@ func _assaltar() -> void:
 	var ida: bool = e.fase == "ida"
 	var quantos: int = e.combate.inimigos.size()
 	var texto := "%s o caminho. " % ("Um ladrão barra" if quantos == 1 else "%d ladrões barram" % quantos)
+	var cobica := _campanha.cobica()
+	if cobica == 2:
+		texto += "A fortuna na mochila atraiu gente perigosa. "
+	elif e.combate.nivel == 0:
+		texto += "Está mal armado. " if quantos == 1 else "Estão mal armados. "
+	elif cobica == 1 and quantos > 1:
+		texto += "O peso da mochila atraiu mais gente. "
 	texto += "Lute para seguir viagem, ou volte para a cidade." if ida else "Lute para defender a mochila, ou entregue tudo e siga em paz." if not e.mochila.is_empty() else "Lute ou renda-se: não há nada para levarem."
 	_tela.perguntar("Emboscada!", texto, [["Lutar", func() -> void: _tela.lutar.emit()], ["Voltar à cidade" if ida else "Entregar a mochila", func() -> void:
 		_campanha.ceder()

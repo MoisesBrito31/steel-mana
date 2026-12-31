@@ -129,6 +129,7 @@ func fazer(erro: String, som := "carta") -> bool:
 	Som.tocar(som)
 	campanha.salvar()
 	atualizar_topo()
+	_conferir_falencia.call_deferred()
 	return true
 
 
@@ -199,14 +200,50 @@ func recomecar() -> void:
 	nova.arquivo = campanha.arquivo
 	nova.nome = campanha.nome
 	campanha = nova
+	fechar_janela()
+	_passar.disabled = false
 	relatorio = {}
 	local_aberto = ""
 	atualizar()
 
 
+## A última compra também pode quebrar a guilda, sem trocar de tela.
+func _conferir_falencia() -> void:
+	if not esperando() and campanha.faliu():
+		_mostrar_falencia()
+
+
 func _mostrar_falencia() -> void:
-	perguntar("Falência", "Não resta ninguém de pé, nem ouro para curar ou contratar. A guilda fechou as portas no dia %d, com %d %s." % [campanha.dia,
-		campanha.selados, "calabouço selado" if campanha.selados == 1 else "calabouços selados"], [["Nova campanha", recomecar], ["Menu principal", func() -> void: sair.emit()]])
+	fechar_janela()
+	_passar.disabled = true
+	Som.tocar("derrota")
+	_janela = Estilo.dialogo(self)
+	_janela.color = Color(0.06, 0.01, 0.01, 0.9)
+	var coluna: VBoxContainer = _janela.get_meta("coluna")
+	coluna.custom_minimum_size.x = 560
+	var saida := campanha.saida_mais_barata()
+	var como := "Contratar o aventureiro mais barato"
+	if saida.tipo == "heroi":
+		como = "Pôr %s de volta ao trabalho" % saida.nome
+	elif saida.nome != "":
+		como = "Contratar %s" % saida.nome
+	var textos := [
+		Estilo.titulo("Fim de jogo", 44, Color("ff8a78")),
+		Estilo.titulo("A guilda “%s” faliu" % campanha.nome, 22, Estilo.DESTAQUE),
+		Estilo.rotulo("Ninguém pode partir em expedição, e não há como pagar para mudar isso. %s custa %d de ouro, e a guilda só consegue juntar %d, mesmo vendendo tudo." % [como,
+			saida.custo, campanha.fundos()], 17),
+		Estilo.titulo("Durou %d %s      Selou %d %s" % [campanha.dia, "dia" if campanha.dia == 1 else "dias", campanha.selados,
+			"calabouço" if campanha.selados == 1 else "calabouços"], 18)]
+	for l: Label in textos:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		coluna.add_child(l)
+	var linha := HBoxContainer.new()
+	linha.alignment = BoxContainer.ALIGNMENT_CENTER
+	linha.add_theme_constant_override("separation", 12)
+	coluna.add_child(linha)
+	linha.add_child(Estilo.colorir(Estilo.botao("Recomeçar do dia 1", recomecar), Estilo.DESTAQUE))
+	linha.add_child(Estilo.botao("Menu principal", func() -> void: sair.emit()))
 
 
 ## Há algo para o jogador ler antes de a viagem continuar.

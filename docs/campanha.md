@@ -1,6 +1,6 @@
 # Steel & Mana: campanha
 
-**Versão 1.2.** Primeira base jogável. Os números ficam em `dados/campanha_db.gd`.
+**Versão 1.3.** Primeira base jogável. Os números ficam em `dados/campanha_db.gd`.
 
 O jogador é o gestor de uma equipe de aventureiros. O dinheiro move tudo: contratar, pagar salários, equipar, treinar e curar custam ouro, e o ouro vem do que se vende na cidade. **Combate não dá experiência, só itens.**
 
@@ -73,13 +73,34 @@ O treino de vigor junta quantas mudanças o jogador quiser em um só dia. **De g
 
 Quem cai em combate fica fora até ser tratado: 30 de ouro por nível e 2 dias. A outra saída é dispensar e contratar outra pessoa, que fica mais caro, mas é imediato.
 
-**Falência:** a campanha acaba quando não resta ninguém de pé nem em tratamento, e o ouro mais tudo o que há para vender não paga uma cura nem um contrato.
+### 2.5. Falência e fim de jogo
+
+A campanha acaba quando não há mais como lucrar nem pagar o que se deve. As duas condições precisam valer juntas:
+
+- **Ninguém pode trabalhar:** todos estão fora de combate ou parados por salário atrasado. Quem está em tratamento ou treino, com o salário em dia, ainda conta como alguém que vai voltar.
+- **Não há dinheiro para mudar isso:** o ouro, mais a venda de tudo o que está no depósito e do equipamento em uso, não paga a saída mais barata. A saída pode ser curar alguém e quitar o atraso dele, ou contratar o aventureiro mais barato que ainda pode aparecer na guilda.
+
+A tela de fim de jogo mostra quanto faltou, quantos dias a guilda durou e quantos calabouços selou. Dali se recomeça do dia 1 ou se volta ao menu. Na lista de campanhas, ela aparece como falida.
 
 ## 3. Região
 
 O mapa mostra os calabouços abertos, até 5 ao mesmo tempo. A campanha começa com 3: dois de nível 1 e um de nível 2. A cada dia há 35% de chance de surgir mais um, até um nível acima do mais difícil já selado. Se não houver nenhum de nível 1 aberto, o próximo será.
 
-**Ladrões:** cada viagem pode ter uma emboscada, com 12% de chance na ida e 30% na volta. Eles vêm em número igual ao de aventureiros de pé.
+**Ladrões:** cada viagem pode ter uma emboscada, com 12% de chance na ida e 30% na volta. O bando depende do nível médio e do número de aventureiros de pé, e do valor da mochila:
+
+| Mochila, por nível médio do grupo | Ladrões | Nível deles |
+|---|---|---|
+| Menos de 50 | Um a menos que o grupo, no mínimo 1 | Um abaixo do grupo |
+| 50 ou mais | Igual ao grupo | Um abaixo do grupo |
+| 150 ou mais | Igual ao grupo | Igual ao do grupo |
+
+Exemplo: um grupo de nível 2 passa a chamar atenção com 100 de ouro na mochila, e atrai os mais fortes com 300. Na ida, a mochila está vazia.
+
+O ladrão de nível 0 usa uma adaga e não tem habilidades. Do nível 1 em diante, eles usam os baralhos prontos de soldado do mesmo nível.
+
+| Nível do ladrão | 0 | 1 | 2 | 3 | 4 | 5 |
+|---|---:|---:|---:|---:|---:|---:|
+| Vida | 8 | 8 | 10 | 11 | 12 | 12 |
 
 - Na ida, o jogador luta ou volta para a cidade.
 - Na volta, luta ou entrega a mochila inteira.

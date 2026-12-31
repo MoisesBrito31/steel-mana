@@ -262,10 +262,66 @@ func teste_campanha_derrota_chefe_e_ladroes() -> void:
 	ok(c.calabouco(alvo).is_empty() and c.selados == 1, "vencer o chefe sela o calabouço")
 	igual([c.ouro, c.expedicao.fase], [antes + r.recompensa, "volta"], "a recompensa é paga e o grupo volta")
 	c._sortear_ladroes(1.0)
-	igual(c.configs_combate().size(), 6, "os ladrões vêm em número igual ao do grupo")
+	igual(c.configs_combate().size(), 6, "com a mochila cheia, os ladrões vêm em número igual ao do grupo")
 	ok(c.chegar() != "", "os ladrões barram o caminho")
 	c.ceder()
 	ok(c.expedicao.is_empty() and c.deposito.is_empty() and not c.herois[0].caido, "entregar a mochila evita a luta")
+
+
+func teste_campanha_bando() -> void:
+	var c := _expedicao(5)
+	igual(c.bando_de_ladroes(), {"quantos": 2, "nivel": 0}, "no começo, um a menos que o grupo e sem habilidades")
+	c.expedicao.mochila = {"calice_prata": 1}
+	igual(c.bando_de_ladroes(), {"quantos": 3, "nivel": 0}, "a mochila boa atrai mais um")
+	c.expedicao.mochila = {"calice_prata": 3}
+	igual(c.bando_de_ladroes(), {"quantos": 3, "nivel": 1}, "a rica atrai um bando mais forte")
+	c.herois[1].caido = true
+	c.herois[2].caido = true
+	igual(c.bando_de_ladroes(), {"quantos": 1, "nivel": 1}, "só conta quem está de pé")
+	c.herois[1].caido = false
+	c.herois[0].nivel = 5
+	c.herois[1].nivel = 3
+	igual(c.bando_de_ladroes(), {"quantos": 1, "nivel": 3}, "o nível é a média do grupo, e a mesma mochila já não chama atenção")
+	for nivel in 6:
+		c.expedicao.combate = {"tipo": "ladroes", "inimigos": ["soldado"], "nivel": nivel, "mapa": "clareira"}
+		var ladrao: Dictionary = c.configs_combate()[2]
+		igual([ladrao.vida, ladrao.vida_max], [CampanhaDB.VIDA_LADRAO[nivel], CampanhaDB.VIDA_LADRAO[nivel]], "vida do ladrão de nível %d" % nivel)
+		igual(Personagem.validar(ladrao).size(), 0, "baralho do ladrão de nível %d" % nivel)
+
+
+func teste_campanha_falencia() -> void:
+	var c := Campanha.nova(3)
+	c.ouro = 17
+	var h := c._criar_candidato(1, "soldado")
+	h.merge({"arma": "arco_curto", "armadura": "", "escudo": "", "caido": true}, true)
+	var g := c._criar_candidato(2, "mago")
+	g.merge({"arma": "adaga", "armadura": "", "escudo": "", "atraso": 0}, true)
+	c.herois = [h, g]
+	ok(not c.faliu(), "um aventureiro pronto ainda dá lucro")
+	g.atraso = 40
+	igual(c.saida_mais_barata(), {"custo": CampanhaDB.CURA, "tipo": "heroi", "nome": h.nome}, "a saída é curar o caído")
+	ok(c.faliu(), "parado por salário e sem ouro para a cura, acabou")
+	h.escudo = "broquel_runico"
+	ok(not c.faliu(), "o equipamento em uso também se vende")
+	h.escudo = ""
+	h.arma = "arco_longo"
+	igual(c.fundos(), 17, "sem ouro para uma adaga, não dá para vender a única arma")
+	c.deposito = {"adaga": 1}
+	igual(c.fundos(), 17 + CampanhaDB.valor("arco_longo"), "com uma no depósito, vende o arco e usa a adaga")
+	c.deposito = {}
+	h.ocupado = {"tipo": "cura", "dias": 2, "carta": ""}
+	ok(not c.faliu(), "quem está em tratamento vai voltar")
+	h.atraso = 90
+	ok(c.faliu(), "a menos que também esteja com o salário atrasado")
+	c.expedicao = {"grupo": [g.id]}
+	ok(not c.faliu(), "no meio de uma expedição, ainda há esperança")
+	c.expedicao = {}
+	c.herois = []
+	c.candidatos = []
+	c.ouro = Campanha._contrato_minimo()
+	ok(not c.faliu(), "dá para esperar um aventureiro barato aparecer")
+	c.ouro -= 1
+	ok(c.faliu(), "com menos que isso, não")
 
 
 func teste_campanha_arquivos() -> void:

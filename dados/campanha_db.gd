@@ -123,7 +123,14 @@ const CHANCE_NOVO := 0.35
 const CHANCE_LADROES_IDA := 0.12
 const CHANCE_LADROES_VOLTA := 0.3
 const LADROES := ["soldado_destreza", "soldado_arqueiro", "soldado"]
-const VIDA_LADRAO := 14
+## Por nível do bando, de 0 a 5.
+const VIDA_LADRAO: Array[int] = [8, 8, 10, 11, 12, 12]
+## Ladrão de nível 0: mal armado e sem habilidades. Do 1 em diante, usa os baralhos prontos do nível.
+const LADRAO_FRACO := {"nome": "Ladrão", "classe": "soldado", "nivel": 1, "arma": "adaga", "armadura": "", "escudo": "",
+	"baralho": ["vigor_destreza", "vigor_destreza", "vigor_destreza", "recuperar_folego", "correr"]}
+## Valor da mochila, por nível médio do grupo, que atrai mais um ladrão e depois um bando mais forte.
+const CARGA_BOA := 50
+const CARGA_RICA := 150
 ## O que os ladrões deixam se perderem.
 const ESPOLIO_LADRAO := "moedas_antigas"
 

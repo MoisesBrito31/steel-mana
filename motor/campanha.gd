@@ -53,7 +53,7 @@ static func nova(semente := -1) -> Campanha:
 # --- Arquivos ---
 
 ## Todas as campanhas guardadas, da mais recente para a mais antiga:
-## {arquivo, nome, dia, ouro, herois, selados, viajando, quando} ou {arquivo, ilegivel, quando}.
+## {arquivo, nome, dia, ouro, herois, selados, viajando, falida, quando} ou {arquivo, ilegivel, quando}.
 static func guardadas() -> Array:
 	_trazer_antiga()
 	var lista: Array = []
@@ -66,7 +66,7 @@ static func guardadas() -> Array:
 			lista.append({"arquivo": nome_arquivo, "ilegivel": true, "quando": quando})
 		else:
 			lista.append({"arquivo": nome_arquivo, "nome": d.get("nome", "Campanha"), "dia": d.dia, "ouro": d.ouro, "herois": d.herois.size(),
-				"selados": d.selados, "viajando": not d.expedicao.is_empty(), "quando": quando})
+				"selados": d.selados, "viajando": not d.expedicao.is_empty(), "falida": _de(d).faliu(), "quando": quando})
 	lista.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return x.quando > y.quando if x.quando != y.quando else x.arquivo > y.arquivo)
 	return lista
 
@@ -100,9 +100,14 @@ static func carregar(nome_arquivo: String) -> Campanha:
 	var d := _ler(nome_arquivo)
 	if d.is_empty():
 		return null
+	var c := _de(d)
+	c.arquivo = nome_arquivo
+	return c
+
+
+static func _de(d: Dictionary) -> Campanha:
 	var c := Campanha.new()
 	c.rng.randomize()
-	c.arquivo = nome_arquivo
 	for campo in CAMPOS:
 		c.set(campo, d.get(campo, c.get(campo)))
 	# Campanhas guardadas antes de a Fadiga durar a expedição.
@@ -272,17 +277,79 @@ static func valor_de(itens: Dictionary) -> int:
 	return total
 
 
-## Ninguém de pé nem se recuperando, e nem vendendo tudo dá para curar ou contratar alguém.
-func faliu() -> bool:
-	if not expedicao.is_empty() or herois.any(func(h: Dictionary) -> bool: return not h.caido or not h.ocupado.is_empty()):
-		return false
-	var saidas: Array = herois.map(custo_cura)
-	var vaga := 0
-	if herois.size() >= CampanhaDB.HEROIS_MAXIMO:
-		vaga = herois.map(custo_dispensa).min()
+## Todo o ouro que dá para juntar na cidade: vende o depósito, as armaduras, os escudos e as armas que têm troca mais barata.
+func fundos() -> int:
+	var total := ouro + valor_de(deposito)
+	var armas: Array = []
+	for h: Dictionary in herois:
+		if em_expedicao(h):
+			continue
+		for espaco: String in ["armadura", "escudo"]:
+			if h[espaco] != "":
+				total += CampanhaDB.valor(h[espaco])
+		armas.append(CampanhaDB.valor(h.arma))
+	# Trocar de arma custa deixar de vender uma do depósito, ou comprar a mais barata.
+	var trocas: Array = []
+	for id: String in deposito:
+		if CampanhaDB.espaco(id) == "arma":
+			for i in deposito[id]:
+				trocas.append(CampanhaDB.valor(id))
+	var nova_arma: int = CampanhaDB.PRECOS.keys().filter(func(id: String) -> bool: return CampanhaDB.espaco(id) == "arma").map(func(id: String) -> int: return CampanhaDB.PRECOS[id]).min()
+	trocas.sort()
+	armas.sort()
+	armas.reverse()
+	for valor: int in armas:
+		var custo: int = nova_arma
+		if not trocas.is_empty() and trocas[0] < nova_arma:
+			custo = trocas.pop_front()
+		elif total < nova_arma:
+			break
+		total += maxi(0, valor - custo)
+	return total
+
+
+## O jeito mais barato de ter alguém pronto para partir: {custo, tipo, nome}.
+## tipo: "" se já há quem possa, "heroi" para curar ou pagar o atraso, "contrato" para contratar.
+func saida_mais_barata() -> Dictionary:
+	if not expedicao.is_empty():
+		return {"custo": 0, "tipo": "", "nome": ""}
+	var melhor := {"custo": _contrato_minimo(), "tipo": "contrato", "nome": ""}
 	for c: Dictionary in candidatos:
-		saidas.append(c.preco + vaga)
-	return saidas.is_empty() or ouro + valor_de(deposito) < saidas.min()
+		if c.preco < melhor.custo:
+			melhor = {"custo": c.preco, "tipo": "contrato", "nome": c.nome}
+	if herois.size() >= CampanhaDB.HEROIS_MAXIMO:
+		# Quem tem salário atrasado acaba saindo sozinho.
+		melhor.custo += herois.map(func(h: Dictionary) -> int: return 0 if h.atraso > 0 else custo_dispensa(h)).min()
+	for h: Dictionary in herois:
+		var custo: int = h.atraso + (custo_cura(h) if h.caido and h.ocupado.is_empty() else 0)
+		if custo == 0:
+			return {"custo": 0, "tipo": "", "nome": h.nome}
+		if custo < melhor.custo:
+			melhor = {"custo": custo, "tipo": "heroi", "nome": h.nome}
+	return melhor
+
+
+## Preço do aventureiro mais barato que ainda pode aparecer na guilda.
+static func _contrato_minimo() -> int:
+	var menor := 0
+	for estilo: String in PersonagensDB.ARQUETIPOS:
+		var preco := _preco_contrato(PersonagensDB.MODELOS[PersonagensDB.id_modelo(estilo, 1)])
+		menor = preco if menor == 0 else mini(menor, preco)
+	return menor
+
+
+static func _preco_contrato(modelo: Dictionary) -> int:
+	var equipamento := 0
+	for espaco: String in CorposDB.ESPACOS:
+		if modelo[espaco] != "":
+			equipamento += CampanhaDB.PRECOS[modelo[espaco]]
+	return CampanhaDB.CONTRATO[modelo.nivel - 1] + ceili(equipamento * CampanhaDB.PARTE_EQUIPAMENTO)
+
+
+## Fim de jogo: ninguém pode partir, e nem vendendo tudo dá para curar, pagar o atraso ou contratar alguém.
+func faliu() -> bool:
+	var saida := saida_mais_barata()
+	return saida.custo > 0 and fundos() < saida.custo
 
 
 # --- Tempo ---
@@ -357,16 +424,11 @@ func _criar_candidato(nivel: int, classe := "") -> Dictionary:
 	var modelo: Dictionary = PersonagensDB.MODELOS[PersonagensDB.id_modelo(estilos[rng.randi_range(0, estilos.size() - 1)], nivel)]
 	var usados := (herois + candidatos).map(func(h: Dictionary) -> String: return h.nome)
 	var livres := CampanhaDB.NOMES.filter(func(n: String) -> bool: return not n in usados)
-	var preco: int = CampanhaDB.CONTRATO[nivel - 1]
-	var equipamento := 0
-	for espaco: String in CorposDB.ESPACOS:
-		if modelo[espaco] != "":
-			equipamento += CampanhaDB.PRECOS[modelo[espaco]]
 	var h := {"id": proximo_id, "nome": livres[rng.randi_range(0, livres.size() - 1)], "estilo": modelo.nome, "classe": modelo.classe, "nivel": nivel,
 		"baralho": modelo.baralho.duplicate(), "arma": modelo.arma, "armadura": modelo.armadura, "escudo": modelo.escudo,
 		"habilidades": modelo.baralho.filter(func(id: String) -> bool: return Cartas.obter(id).tipo != "vigor"),
 		"salario": 0, "atraso": 0,
-		"vida": Balanceamento.VIDA, "fadigas": 0, "caido": false, "ocupado": {}, "preco": preco + ceili(equipamento * CampanhaDB.PARTE_EQUIPAMENTO)}
+		"vida": Balanceamento.VIDA, "fadigas": 0, "caido": false, "ocupado": {}, "preco": _preco_contrato(modelo)}
 	proximo_id += 1
 	return h
 
@@ -623,13 +685,31 @@ func de_pe() -> Array:
 func _sortear_ladroes(chance: float) -> void:
 	if rng.randf() >= chance:
 		return
+	var bando := bando_de_ladroes()
 	var inimigos: Array = []
-	for i in clampi(de_pe().size(), 1, Balanceamento.TIME_MAXIMO):
+	for i in bando.quantos:
 		inimigos.append(CampanhaDB.LADROES[(i + rng.randi_range(0, 2)) % CampanhaDB.LADROES.size()])
-	var nivel := 1
-	for h: Dictionary in de_pe():
-		nivel = maxi(nivel, h.nivel - 1)
-	expedicao.combate = {"tipo": "ladroes", "inimigos": inimigos, "nivel": nivel, "mapa": "clareira"}
+	expedicao.combate = {"tipo": "ladroes", "inimigos": inimigos, "nivel": bando.nivel, "mapa": "clareira"}
+
+
+## Nível médio de quem está de pé, arredondado para baixo.
+func nivel_do_grupo() -> int:
+	var niveis := de_pe().map(func(h: Dictionary) -> int: return h.nivel)
+	return 1 if niveis.is_empty() else floori(float(niveis.reduce(func(a: int, b: int) -> int: return a + b)) / niveis.size())
+
+
+## Quanto a mochila chama atenção: 0 leve, 1 boa, 2 rica.
+func cobica() -> int:
+	var valor := valor_de(expedicao.mochila)
+	var nivel := nivel_do_grupo()
+	return 2 if valor >= CampanhaDB.CARGA_RICA * nivel else 1 if valor >= CampanhaDB.CARGA_BOA * nivel else 0
+
+
+## Os ladrões que este grupo atrai, pelo nível, pelo tamanho e pela mochila: {quantos, nivel}.
+func bando_de_ladroes() -> Dictionary:
+	var grupo := maxi(1, de_pe().size())
+	var cobicado := cobica()
+	return {"quantos": grupo if cobicado > 0 else maxi(1, grupo - 1), "nivel": nivel_do_grupo() - (0 if cobicado == 2 else 1)}
 
 
 ## Termina a viagem quando não há ladrões no caminho: entra no calabouço ou chega à cidade.
@@ -723,9 +803,11 @@ func configs_combate() -> Array:
 	var combate: Dictionary = expedicao.combate
 	if combate.tipo == "ladroes":
 		for i in combate.inimigos.size():
-			var c: Dictionary = PersonagensDB.MODELOS[PersonagensDB.id_modelo(combate.inimigos[i], combate.nivel)].duplicate(true)
-			c.merge({"nome": "Ladrão %d" % (i + 1) if combate.inimigos.size() > 1 else "Ladrão", "vida": CampanhaDB.VIDA_LADRAO,
-				"vida_max": CampanhaDB.VIDA_LADRAO, "time": 1, "ia": true}, true)
+			var c: Dictionary = CampanhaDB.LADRAO_FRACO if combate.nivel == 0 else PersonagensDB.MODELOS[PersonagensDB.id_modelo(combate.inimigos[i], combate.nivel)]
+			c = c.duplicate(true)
+			var vida: int = CampanhaDB.VIDA_LADRAO[combate.nivel]
+			c.merge({"nome": "Ladrão %d" % (i + 1) if combate.inimigos.size() > 1 else "Ladrão", "vida": vida,
+				"vida_max": vida, "time": 1, "ia": true}, true)
 			configs.append(c)
 		return configs
 	var monstros := MonstrosDB.configs_de(combate.inimigos.map(func(m: Dictionary) -> String: return m.id))
